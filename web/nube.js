@@ -36,7 +36,8 @@ window.NUBE = (() => {
     const S = leer(); sucio = false;
     for (const b of [...S.custom]) { const r = aLibro(b), j = JSON.stringify(r); if (sombra.lib[b.id] === undefined) {
         const { error } = await sb.from('libros').insert(r);
-        if (error?.code === '23505' && r.isbn) { const y = await va(sb.from('libros').select('*').eq('isbn', r.isbn).maybeSingle()); if (!y) throw error; cambiar(S, b.id, y.id); if (!S.custom.some(x => x.id === y.id)) S.custom.push(deLibro(y)); sombra.lib[y.id] = ''; poner(S); }
+        if (error?.code === '23505' && /libros_pkey/.test(error.message)) { sombra.lib[b.id] = j; b.mio = false; }
+        else if (error?.code === '23505' && r.isbn) { const y = await va(sb.from('libros').select('*').eq('isbn', r.isbn).maybeSingle()); if (!y) throw error; cambiar(S, b.id, y.id); if (!S.custom.some(x => x.id === y.id)) S.custom.push(deLibro(y)); sombra.lib[y.id] = ''; poner(S); }
         else if (error && error.code !== '23505') throw error; else { sombra.lib[b.id] = j; b.mio = true; } }
       else if (b.mio && sombra.lib[b.id] && sombra.lib[b.id] !== j) { const { id, creado_por, ...resto } = r; await va(sb.from('libros').update(resto).eq('id', id)); sombra.lib[b.id] = j; } }
     await fotos(S);
@@ -94,6 +95,11 @@ window.NUBE = (() => {
     async dentro({ user }) { uid = user.id; correo = user.email; sombra = null; sucio = false; await sincronizar(true); if (!leer()) { throw new Error(estado === 'sinred' ? 'No hay conexión a internet.' : 'Has entrado, pero no se puede leer la base de datos. ¿Se ha ejecutado esquema.sql?'); } },
     guardar() { if (!uid) return; sucio = true; clearTimeout(t1); clearTimeout(t2); t1 = setTimeout(guardarLocal, 200); t2 = setTimeout(() => sincronizar(), 1500); },
     sincronizar,
+    async vecinos() { const [v, y] = await Promise.all([va(sb.rpc('vecinos')), va(sb.from('perfiles').select('visible').eq('id', uid).maybeSingle())]); return { gente: v || [], abierta: !!y?.visible }; },
+    async abrirPuerta(si) { await va(sb.from('perfiles').update({ visible: si }).eq('id', uid)); },
+    async visitar(id) { const d = await va(sb.rpc('visitar', { persona: id })); if (!d) return null; const a = d.ajustes || {}, S = { v: 'lib', cur: 0, custom: d.libros.map(deLibro), cases: d.estanterias.map(e => ({ id: e.id, name: e.nombre, by: e.ordenar_por, ord: e.orden })), u: {}, room: a.room || 'rincon', wood: a.wood || 'oak', gh: a.gh ?? true, deco: a.deco || null, pzOff: a.pzOff || [], ads: a.ads, goal: a.goal || {}, foto: '' };
+      for (const r of d.mios) S.u[r.libro] = { own: r.tengo ? 1 : 0, wish: r.deseado ? 1 : 0, shelf: r.estanteria || S.cases[0]?.id, got: r.conseguido || '', read: r.lecturas[0] || '', prev: r.lecturas.slice(1), now: r.leyendo, rate: r.valoracion, ed: r.edicion, pp: r.cambios?.paginas, ch: r.cambios?.ficha };
+      if (!S.cases.length) S.cases = [{ id: 'x', name: 'Estantería', by: 'saga' }]; return { nombre: d.nombre, S }; },
     async catalogo(body) { const { data, error } = await sb.functions.invoke('catalogo', { body }); if (error) throw error; return data; },
     async salir(forzar) { if (sucio) await sincronizar(); if (sucio && !forzar) return false; clearTimeout(t1); clearTimeout(t2); uid = ''; await idb('readwrite', o => o.clear()); await sb.auth.signOut({ scope: 'local' }); location.reload(); return true; },
     async cambiarClave(password) { const { error } = await sb.auth.updateUser({ password }); if (error) throw new Error(claro(error)); },
