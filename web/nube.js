@@ -23,7 +23,7 @@ window.NUBE = (() => {
     return f;
   }
   const aLibro = b => ({ id: b.id, isbn: b.isbn || null, titulo: b.title.slice(0, 300), autor: (b.author || '').slice(0, 200), saga: (b.saga || '').slice(0, 150), numero: b.saga && b.n ? b.n : null, genero: b.genre || '', paginas: b.pages || null, anio: +b.year || null, sinopsis: (b.syn || '').slice(0, 6000), portada: b.cover || null, fuente: (b.src || 'manual').slice(0, 40), creado_por: uid });
-  const deLibro = r => ({ id: r.id, isbn: r.isbn || '', title: r.titulo, author: r.autor, saga: r.saga, n: +r.numero || 0, genre: r.genero || 'Narrativa', pages: r.paginas || 250, year: r.anio || '', syn: r.sinopsis, cover: r.portada || '', src: r.fuente, mio: r.creado_por === uid });
+  const deLibro = r => ({ id: r.id, isbn: r.isbn || '', title: r.titulo, author: r.autor, saga: r.saga, n: +r.numero || 0, genre: r.genero || 'Narrativa', pages: r.paginas || 250, year: r.anio || '', syn: r.sinopsis, cover: r.portada || '', src: r.fuente || '', mio: r.creado_por === uid });
   const va = async p => { const { data, error } = await p; if (error) throw error; return data; };
   const cambiar = (S, de, a) => { if (S.u[de]) { S.u[a] = { ...S.u[a], ...S.u[de] }; delete S.u[de]; } for (const c of S.cases) for (const k in c.ord || {}) c.ord[k] = [...new Set(c.ord[k].map(x => x === de ? a : x))]; S.custom = S.custom.filter(b => b.id !== de); };
 

@@ -9,9 +9,9 @@ window.CATALOGO = (() => {
   // «Título (Saga, 3)» o «Título (Saga 3)»
   const partir = t => { const m = String(t || '').match(/^(.*?)\s*\((.+?)[\s,#:nº.-]*(\d{1,2})\)\s*$/i); return m ? { title: m[1].trim(), saga: m[2].replace(/^(serie|saga|colección)\s+/i, '').trim(), n: +m[3] } : { title: String(t || '').trim() }; };
   let fuentes = {};
-  const deNube = b => { const p = b.saga ? { title: String(b.title).replace(/\s*\([^)]*\d+\)\s*$/, '').trim() } : partir(b.title); return libro({ ...p, isbn: isbn(b.isbn || ''), author: b.author || '', saga: b.saga || p.saga || '', n: b.saga ? +b.n || 0 : p.n || 0, genre: genero(b.generos), pages: b.pages || 250, year: b.year || '', syn: texto(b.syn), cover: /^https:/.test(b.cover || '') ? b.cover : '', src: b.src + (b.serie ? '|serie:' + b.serie : ''), p0: !b.pages }); };
+  const deNube = b => { const p = b.saga ? { title: String(b.title).replace(/\s*\([^)]*\d+\)\s*$/, '').trim() } : partir(b.title); return libro({ ...p, isbn: isbn(b.isbn || ''), author: b.author || '', saga: b.saga || p.saga || '', n: b.saga ? +b.n || 0 : p.n || 0, genre: genero(b.generos), pages: b.pages || 250, year: b.year || '', syn: texto(b.syn), cover: /^https:/.test(b.cover || '') ? b.cover : '', src: b.src + (b.serie ? '|serie:' + b.serie : ''), p0: !b.pages, es: b.idioma === 'es' }); };
   const nube = async p => { const d = await NUBE.catalogo(p); fuentes = d.fuentes || {}; return { g: (d.google || []).map(deNube), h: (d.hardcover || []).map(deNube) }; };
-  const serie = b => +(String(b.src || '').match(/serie:(\d+)/) || [])[1] || 0;
+  const serie = b => +(String(b.src || '').match(/serie:(\d+)/) || [])[1] || 0, mano = b => /\|mano/.test(b.src || '');
   const tapa = i => `https://covers.openlibrary.org/b/id/${i}-L.jpg`;
   const deOL = d => { const e = d.editions?.docs?.[0] || {}; return libro({ ...partir(e.title || d.title), isbn: (e.isbn || []).map(isbn).find(Boolean) || '', author: (d.author_name || []).slice(0, 2).join(', '), genre: genero((d.subject || []).slice(0, 25).join(' ')), pages: d.number_of_pages_median || 250, year: d.first_publish_year || '', cover: e.cover_i || d.cover_i ? tapa(e.cover_i || d.cover_i) : '', src: 'openlibrary', obra: d.key }); };
   const ol = async q => ((await pedir(`https://openlibrary.org/search.json?lang=es&limit=15&fields=key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,editions,editions.title,editions.isbn,editions.cover_i&q=${encodeURIComponent(q)}`)).docs || []).map(deOL);
@@ -26,6 +26,23 @@ window.CATALOGO = (() => {
     if (n) { const v = [...g, ...h, ...l].filter(b => b.title); if (!v.length) return []; v.slice(1).forEach(b => sumar(v[0], b)); v[0].isbn = n; return [v[0]]; }
     return juntar([...g, ...h, ...l]).slice(0, 30); }
   async function saga(p) { const { h } = await nube({ tipo: 'saga', ...p }); return h.map(b => ({ ...b, saga: p.saga || b.saga })); }
+  // ---------- títulos en español: primero el de la edición española (Wikidata, Open Library) y, si no hay, traducción automática
+  const plano = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const enEspanol = t => /[ñáéíóúü¿¡]/i.test(t) || /^la (?!la )|(^| )(el|los|las|del|de|y|en|un|una|al|con|por|para|sin|su|sus|mi|que|se|no es)( |$)| [ao] la /i.test(t) || /(cion|dad|mente|ito|ita|illo|illa|ero|era)( |$)/i.test(plano(t)) && !/(^| )(the|of|and|in|to|for|with|a|an|on|at|from)( |$)/i.test(t);
+  let hechos; const memoria = () => { if (!hechos) try { hechos = JSON.parse(memo('rincon-titulos') || '{}'); } catch { hechos = {}; } return hechos; };
+  const guardaTitulo = (k, v) => { const m = memoria(); m[k] = v; const c = Object.keys(m); if (c.length > 1500) for (const x of c.slice(0, 300)) delete m[x]; memo('rincon-titulos', JSON.stringify(m)); return v; };
+  async function wikidata(t, autor, saga) { const ap = plano(autor.split(',')[0]).split(' ').at(-1), d = await pedir(`https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&origin=*&type=item&language=en&uselang=es&limit=8&search=${encodeURIComponent(t)}`);
+    for (const x of d.search || []) { const e = x.display?.label, q = plano(x.display?.description?.value || x.description); if (e?.language !== 'es' || plano(x.match?.text) !== plano(t)) continue; if (ap && q.split(' ').includes(ap) || (saga ? /serie|saga|trilogia|tetralogia|pentalogia|ciclo|novelas|libros/ : /novela|libro|cuento|relato/).test(q) && !/pelicula|television|album|cancion|videojuego/.test(q)) return e.value; } return ''; }
+  async function olEspanol(t, autor) { const d = await pedir(`https://openlibrary.org/search.json?lang=es&limit=3&fields=key,title,author_name,editions,editions.title,editions.language&q=${encodeURIComponent(`${t} ${autor.split(',')[0]} language:spa`)}`), ap = plano(autor.split(',')[0]).split(' ').at(-1);
+    for (const x of d.docs || []) { const e = x.editions?.docs?.[0]; if (e?.title && e.language?.includes('spa') && plano(x.title) === plano(t) && (!ap || plano((x.author_name || []).join(' ')).includes(ap))) return partir(e.title).title; } return ''; }
+  async function maquina(t) { const d = await pedir(`https://api.mymemory.translated.net/get?langpair=en|es&q=${encodeURIComponent(t.slice(0, 200))}`), v = d.responseData?.translatedText || ''; return +d.responseStatus === 200 && v && !/MYMEMORY|INVALID/i.test(v) ? texto(v) : ''; }
+  // devuelve { t, auto } o null si ya está en español o no se ha encontrado nada
+  async function titulo(t, autor = '', { saga, auto } = {}) { if (!t || enEspanol(t)) return null; const k = (saga ? 's|' : 'l|') + plano(t) + '|' + plano(autor.split(',')[0]), m = memoria()[k]; if (m && (!m.auto || auto)) return m;
+    let v = await wikidata(t, autor, saga).catch(() => ''); if (!v && !saga) v = await olEspanol(t, autor).catch(() => ''); if (v) return guardaTitulo(k, { t: v });
+    if (auto) { v = await maquina(t).catch(() => ''); if (v) return guardaTitulo(k, { t: v, auto: 1 }); } return null; }
+  const extranjero = b => /^hardcover/.test(b.src || '') && !b.es && !enEspanol(b.title) && !/^978[01]/.test(b.isbn || '');
+  // cambia los títulos en la propia lista, de cuatro en cuatro; dice cuántos ha cambiado
+  async function aEspanol(l, op) { const cola = l.filter(extranjero).slice(0, 60); let c = 0; await Promise.all([1, 2, 3, 4].map(async () => { for (let b; (b = cola.shift());) { const x = await titulo(b.title, b.author, op); if (x && x.t !== b.title) { b.title = x.t; b.auto = !!x.auto; c++; } } })); return c; }
   // averigua de qué saga es un libro: { serie, saga, n } o null
   async function deQueSaga(b) { if (serie(b)) return { serie: serie(b), saga: b.saga, n: b.n }; let x;
     if (b.isbn) x = (await nube({ isbn: b.isbn })).h.find(serie);
@@ -64,5 +81,5 @@ window.CATALOGO = (() => {
       setTimeout(paso, 90); }; paso(); }
   async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
     let otro = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; otro ||= x; } return { isbn: '', otro }; }
-  return { buscar, saga, deQueSaga, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
+  return { buscar, saga, deQueSaga, mano, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
 })();
