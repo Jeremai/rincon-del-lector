@@ -25,7 +25,12 @@ window.CATALOGO = (() => {
     const { g, h } = c.value || { g: [], h: [] }, l = o.value || [];
     if (n) { const v = [...g, ...h, ...l].filter(b => b.title); if (!v.length) return []; v.slice(1).forEach(b => sumar(v[0], b)); v[0].isbn = n; return [v[0]]; }
     return juntar([...g, ...h, ...l]).slice(0, 30); }
-  async function saga(p) { const { h } = await nube({ tipo: 'saga', ...p }); return h.map(b => ({ ...b, saga: p.saga })); }
+  async function saga(p) { const { h } = await nube({ tipo: 'saga', ...p }); return h.map(b => ({ ...b, saga: p.saga || b.saga })); }
+  // averigua de qué saga es un libro: { serie, saga, n } o null
+  async function deQueSaga(b) { if (serie(b)) return { serie: serie(b), saga: b.saga, n: b.n }; let x;
+    if (b.isbn) x = (await nube({ isbn: b.isbn })).h.find(serie);
+    if (!x) x = (await nube({ q: `${b.title} ${b.author.split(',')[0]}`.slice(0, 190) })).h.find(y => serie(y) && clave(y) === clave(b));
+    return x ? { serie: serie(x), saga: x.saga, n: x.n } : null; }
   async function sinopsis(b) { if (b.syn || !b.obra) return ''; try { const d = (await pedir(`https://openlibrary.org${b.obra}.json`)).description; return texto(typeof d === 'string' ? d : d?.value); } catch { return ''; } }
 
   // ---------- lector de códigos
@@ -59,5 +64,5 @@ window.CATALOGO = (() => {
       setTimeout(paso, 90); }; paso(); }
   async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
     let otro = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; otro ||= x; } return { isbn: '', otro }; }
-  return { buscar, saga, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
+  return { buscar, saga, deQueSaga, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
 })();

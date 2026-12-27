@@ -19,7 +19,7 @@ window.NUBE = (() => {
     for (const id in S.u) { const u = S.u[id]; if (!libros.has(id) || (!limpio(u) && !sombra.ml[id])) continue;
       f.ml[id] = { usuario: uid, libro: id, tengo: !!u.own, deseado: !!u.wish, estanteria: u.own && hay.has(u.shelf) ? u.shelf : null, conseguido: u.got || null, lecturas: [u.read, ...(u.prev || [])].filter(Boolean),
         leyendo: u.now || null, valoracion: u.rate || 0, notas: (u.note || '').slice(0, 10000), prestado_a: (u.loan || '').slice(0, 80), edicion: u.ed === 'mia' ? 'mia' : 'col', foto: u.fp || null, cambios: { ...(u.pp && { paginas: u.pp }), ...(u.ch && { ficha: u.ch }) } }; }
-    const { room, wood, gh, deco, pzOff, ads, goal, fp } = S; f.aj = { usuario: uid, datos: { room, wood, gh, deco, pzOff, ads, goal, fp } };
+    const { room, wood, gh, deco, pzOff, ads, goal, fp, noSaga } = S; f.aj = { usuario: uid, datos: { room, wood, gh, deco, pzOff, ads, goal, fp, noSaga } };
     return f;
   }
   const aLibro = b => ({ id: b.id, isbn: b.isbn || null, titulo: b.title.slice(0, 300), autor: (b.author || '').slice(0, 200), saga: (b.saga || '').slice(0, 150), numero: b.saga && b.n ? b.n : null, genero: b.genre || '', paginas: b.pages || null, anio: +b.year || null, sinopsis: (b.syn || '').slice(0, 6000), portada: b.cover || null, fuente: (b.src || 'manual').slice(0, 40), creado_por: uid });
@@ -57,7 +57,7 @@ window.NUBE = (() => {
     if (yo) nombre = yo.nombre;
     if (sucio) return; // se ha tocado algo mientras tanto: manda lo de aquí
     const S = leer() || {}, viejo = S.u || {}, N = { ...S, v: S.v || 'lib', cur: S.cur || 0, custom: lib.map(deLibro), u: {}, cases: est.map(e => ({ id: e.id, name: e.nombre, by: e.ordenar_por, ord: e.orden })), v6: 1 };
-    const d = aj[0]?.datos || {}; Object.assign(N, { room: d.room || 'rincon', wood: d.wood || 'oak', gh: d.gh ?? true, deco: d.deco || null, pzOff: d.pzOff || [], ads: d.ads, goal: d.goal || {}, foto: d.fp && d.fp === S.fp ? S.foto : '', fp: d.fp });
+    const d = aj[0]?.datos || {}; Object.assign(N, { room: d.room || 'rincon', wood: d.wood || 'oak', gh: d.gh ?? true, deco: d.deco || null, pzOff: d.pzOff || [], ads: d.ads, goal: d.goal || {}, noSaga: d.noSaga, foto: d.fp && d.fp === S.fp ? S.foto : '', fp: d.fp });
     for (const r of ml) { const o = viejo[r.libro]; N.u[r.libro] = { own: r.tengo ? 1 : 0, wish: r.deseado ? 1 : 0, shelf: r.estanteria || undefined, got: r.conseguido || '', read: r.lecturas[0] || '', prev: r.lecturas.slice(1), now: r.leyendo, rate: r.valoracion, note: r.notas, loan: r.prestado_a, ed: r.edicion, fp: r.foto, pp: r.cambios.paginas, ch: r.cambios.ficha, photo: r.foto && o?.fp === r.foto ? o.photo : '' }; }
     if (!N.cases.length) { N.cases = [{ id: uuid(), name: 'Mi primera estantería', by: 'saga' }]; sucio = true; }
     for (const id in N.u) if (N.u[id].own && !N.u[id].shelf) { N.u[id].shelf = N.cases[0].id; sucio = true; }
@@ -95,8 +95,10 @@ window.NUBE = (() => {
     async dentro({ user }) { uid = user.id; correo = user.email; sombra = null; sucio = false; await sincronizar(true); if (!leer()) { throw new Error(estado === 'sinred' ? 'No hay conexión a internet.' : 'Has entrado, pero no se puede leer la base de datos. ¿Se ha ejecutado esquema.sql?'); } },
     guardar() { if (!uid) return; sucio = true; clearTimeout(t1); clearTimeout(t2); t1 = setTimeout(guardarLocal, 200); t2 = setTimeout(() => sincronizar(), 1500); },
     sincronizar,
-    async vecinos() { const [v, y] = await Promise.all([va(sb.rpc('vecinos')), va(sb.from('perfiles').select('visible').eq('id', uid).maybeSingle())]); return { gente: v || [], abierta: !!y?.visible }; },
-    async abrirPuerta(si) { await va(sb.from('perfiles').update({ visible: si }).eq('id', uid)); },
+    circulo: () => va(sb.rpc('mi_circulo')),
+    async agregar(c) { const { data, error } = await sb.rpc('agregar_lector', { su_codigo: c }); if (error) throw new Error(/propio/.test(error.message) ? 'Ese es tu propio código. Necesitas el de la otra persona.' : /incorrecto/.test(error.message) ? 'Ese código no es de nadie. Revisa que esté bien escrito.' : 'No se ha podido. Comprueba la conexión.'); return data; },
+    quitar: id => va(sb.rpc('quitar_lector', { persona: id })),
+    codigoNuevo: () => va(sb.rpc('cambiar_codigo')),
     async visitar(id) { const d = await va(sb.rpc('visitar', { persona: id })); if (!d) return null; const a = d.ajustes || {}, S = { v: 'lib', cur: 0, custom: d.libros.map(deLibro), cases: d.estanterias.map(e => ({ id: e.id, name: e.nombre, by: e.ordenar_por, ord: e.orden })), u: {}, room: a.room || 'rincon', wood: a.wood || 'oak', gh: a.gh ?? true, deco: a.deco || null, pzOff: a.pzOff || [], ads: a.ads, goal: a.goal || {}, foto: '' };
       for (const r of d.mios) S.u[r.libro] = { own: r.tengo ? 1 : 0, wish: r.deseado ? 1 : 0, shelf: r.estanteria || S.cases[0]?.id, got: r.conseguido || '', read: r.lecturas[0] || '', prev: r.lecturas.slice(1), now: r.leyendo, rate: r.valoracion, ed: r.edicion, pp: r.cambios?.paginas, ch: r.cambios?.ficha };
       if (!S.cases.length) S.cases = [{ id: 'x', name: 'Estantería', by: 'saga' }]; return { nombre: d.nombre, S }; },
