@@ -1,1 +1,12 @@
-{"appId":"es.rincondellector.app","appName":"El Rincón del Lector","webDir":"web","android":{"allowMixedContent":false}}
+{
+  "appId": "es.rincondellector.app",
+  "appName": "El Rincón del Lector",
+  "webDir": "web",
+  "server": {
+    "url": "https://jeremai.github.io/rincon-del-lector/",
+    "errorPath": "sin-conexion.html"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
