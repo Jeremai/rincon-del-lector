@@ -1,0 +1,2 @@
+zbar.js: @undecaf/zbar-wasm 0.11.0, licencia LGPL-2.1 o posterior. Código: https://github.com/undecaf/zbar-wasm
+supabase.js: @supabase/supabase-js 2.121.0, licencia MIT.

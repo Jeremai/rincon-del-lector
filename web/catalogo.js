@@ -28,12 +28,36 @@ window.CATALOGO = (() => {
   async function saga(p) { const { h } = await nube({ tipo: 'saga', ...p }); return h.map(b => ({ ...b, saga: p.saga })); }
   async function sinopsis(b) { if (b.syn || !b.obra) return ''; try { const d = (await pedir(`https://openlibrary.org${b.obra}.json`)).description; return texto(typeof d === 'string' ? d : d?.value); } catch { return ''; } }
 
-  let flujo, marcha = 0;
+  // ---------- lector de códigos
+  let flujo, marcha = 0, lectores;
   const parar = () => { marcha++; flujo?.getTracks().forEach(t => t.stop()); flujo = null; };
-  async function escanear(video, alLeer) { parar(); const yo = ++marcha;
-    if (!window.BarcodeDetectionAPI) { await new Promise((k, m) => { const s = document.createElement('script'); s.src = 'lib/barcode.js'; s.onload = k; s.onerror = m; document.head.append(s); }); BarcodeDetectionAPI.prepareZXingModule({ overrides: { locateFile: (p, x) => p.endsWith('.wasm') ? new URL('lib/zxing_reader.wasm', location.href).href : x + p } }); }
-    const nativo = window.BarcodeDetector && (await window.BarcodeDetector.getSupportedFormats().catch(() => [])).includes('ean_13'), D = new (nativo ? window.BarcodeDetector : BarcodeDetectionAPI.BarcodeDetector)({ formats: ['ean_13'] });
-    const f = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 1280 } } }); if (yo !== marcha) { f.getTracks().forEach(t => t.stop()); return; } flujo = f; video.srcObject = f; await video.play();
-    let antes = ''; const paso = async () => { if (yo !== marcha) return; if (!video.isConnected) return parar(); try { if (video.readyState > 1) for (const c of await D.detect(video)) { const n = isbn(c.rawValue); if (n && n === antes) { parar(); navigator.vibrate?.(60); return alLeer(n); } antes = n || antes; } } catch {} setTimeout(paso, 160); }; paso(); }
-  return { buscar, saga, serie, get fuentes() { return fuentes; }, sinopsis, escanear, parar, isbn, clave, genero };
+  const memo = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+  // ZBar aguanta mucho mejor el desenfoque; si el móvil trae lector propio, se usa también
+  const cargar = () => lectores ||= (async () => {
+    if (!window.zbarWasm) await new Promise((k, m) => { const s = document.createElement('script'); s.src = 'lib/zbar.js'; s.onload = k; s.onerror = () => m(new Error('lector')); document.head.append(s); });
+    const l = [async c => (await zbarWasm.scanImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height))).filter(z => /EAN13|ISBN13/.test(z.typeName)).map(z => z.decode())];
+    try { if ((await window.BarcodeDetector?.getSupportedFormats())?.includes('ean_13')) { const d = new window.BarcodeDetector({ formats: ['ean_13'] }); l.push(async c => (await d.detect(c)).map(z => z.rawValue)); } } catch {}
+    return l; })().catch(e => { lectores = null; throw e; });
+  const leer = async lienzo => { const r = await Promise.allSettled((await cargar()).map(f => f(lienzo))); return r.flatMap(x => x.value || []); };
+  const lienzo = document.createElement('canvas'), pintar = (f, x, y, w, h, max, grande) => { const k = Math.min(grande ? 2 : 1, max / Math.max(w, h)); lienzo.width = Math.round(w * k); lienzo.height = Math.round(h * k); lienzo.getContext('2d', { willReadFrequently: true }).drawImage(f, x, y, w, h, 0, 0, lienzo.width, lienzo.height); return lienzo; };
+
+  // al: { leido(isbn), otro(codigo), listo({ camaras, luz }) }
+  async function escanear(video, al, camara = memo('rincon-camara')) { parar(); const yo = marcha; cargar().catch(() => {});
+    const pide = v => navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1920 }, height: { ideal: 1080 }, ...v } });
+    let f; try { f = await pide(camara ? { deviceId: { exact: camara } } : { facingMode: { ideal: 'environment' } }); } catch (e) { if (!camara) throw e; f = await pide({ facingMode: { ideal: 'environment' } }); }
+    if (yo !== marcha) { f.getTracks().forEach(t => t.stop()); return; }
+    flujo = f; video.srcObject = f; await video.play().catch(() => {});
+    const pista = f.getVideoTracks()[0], c = pista.getCapabilities?.() || {}, ajusta = o => pista.applyConstraints({ advanced: [o] }).catch(() => {});
+    if (c.focusMode?.includes('continuous')) await ajusta({ focusMode: 'continuous' });
+    if (c.zoom?.max >= 1.5) await ajusta({ zoom: Math.min(2, c.zoom.max) }); // permite alejar el móvil, que enfoca mejor
+    const todas = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter(d => d.kind === 'videoinput'), tras = todas.filter(d => !/front|frontal|user|selfie/i.test(d.label)), actual = pista.getSettings?.().deviceId;
+    al.listo({ camaras: tras.length, luz: c.torch ? on => ajusta({ torch: on }) : null, siguiente: () => { const i = tras.findIndex(d => d.deviceId === actual), n = tras[(i + 1) % tras.length]; memo('rincon-camara', n.deviceId); return escanear(video, al, n.deviceId); } });
+    await cargar(); let vuelta = 0, visto = {};
+    const paso = async () => { if (yo !== marcha) return; if (!video.isConnected) return parar();
+      try { const w = video.videoWidth, h = video.videoHeight; if (w && video.readyState > 1) { const v = vuelta++ % 3, l = v === 0 ? pintar(video, w * .1, h * .2, w * .8, h * .6, 1600) : v === 1 ? pintar(video, 0, 0, w, h, 1280) : pintar(video, w * .2, h * .25, w * .6, h * .5, 1500, true);
+          for (const x of await leer(l)) { if (yo !== marcha) return; const n = isbn(x); const v = visto[x] = (visto[x] || 0) + 1; if (v < 2) continue; if (n) { parar(); navigator.vibrate?.(60); return al.leido(n); } if (v > 4) al.otro(x); } } } catch (e) { console.warn('lector', e?.message); }
+      setTimeout(paso, 90); }; paso(); }
+  async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
+    let otro = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; otro ||= x; } return { isbn: '', otro }; }
+  return { buscar, saga, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
 })();
