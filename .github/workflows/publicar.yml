@@ -17,7 +17,9 @@ jobs:
         with: { path: web }
       - id: p
         uses: actions/deploy-pages@v5
+  # La app carga la web, así que solo hace falta otro instalador si cambia la parte de Android: poner [apk] en el mensaje
   android:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apk]')
     runs-on: ubuntu-latest
     permissions: { contents: write }
     env:
