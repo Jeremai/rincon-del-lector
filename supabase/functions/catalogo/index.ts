@@ -48,9 +48,9 @@ async function hcSaga({ serie: id, isbn, titulo, autor, saga }: any) {
   if (!id && titulo) id = (await hcBuscar(`${titulo} ${autor || ""}`.trim())).find((b: any) => b.serie)?.serie || 0;
   if (!id && saga) { const d = await hc(`query($q:String!){search(query:$q,query_type:"Series",per_page:3,page:1){ids}}`, { q: saga }); id = +lista(d.search?.ids)[0] || 0; }
   if (!id) return [];
-  const d = await hc(`query($id:Int!){series_by_pk(id:$id){name book_series(order_by:{position:asc},limit:200){position book{id title release_year users_count canonical_id compilation cached_image cached_contributors}}}}`, { id });
+  const d = await hc(`query($id:Int!){series_by_pk(id:$id){name book_series(order_by:{position:asc},limit:200){position book{id title release_year users_count compilation cached_image cached_contributors canonical{id title release_year users_count compilation cached_image cached_contributors}}}}}`, { id });
   const m = new Map(); // un libro por número entero, el más leído; fuera recopilaciones
-  for (const x of lista(d.series_by_pk?.book_series)) { const b = x.book, n = +x.position; if (!b || !(n > 0) || n % 1 || b.canonical_id || b.compilation) continue; if (!m.has(n) || m.get(n).users_count < b.users_count) m.set(n, b); }
+  for (const x of lista(d.series_by_pk?.book_series)) { const b = x.book?.canonical || x.book, n = +x.position; if (!b || !(n > 0) || n % 1 || b.compilation) continue; if (!m.has(n) || m.get(n).users_count < b.users_count) m.set(n, b); }
   const v = [...m.entries()].slice(0, 80), es = await enEspanol(v.map(([, b]) => b.id));
   return v.map(([n, b]) => conEs({ title: b.title || "", author: autores(b.cached_contributors), year: b.release_year || 0, syn: "", generos: "", cover: foto(b.cached_image), saga: d.series_by_pk.name, n, serie: id, src: "hardcover" }, es.get(b.id)));
 }
