@@ -1,0 +1,48 @@
+name: Publicar
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: { group: publicar, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.p.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - run: sed -i "s/rincon-1/rincon-${{ github.run_number }}/" web/sw.js
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: web }
+      - id: p
+        uses: actions/deploy-pages@v5
+  android:
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env:
+      FIRMA: ${{ secrets.FIRMA }}
+      FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+    steps:
+      - if: env.FIRMA != ''
+        uses: actions/checkout@v7
+      - if: env.FIRMA != ''
+        uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - if: env.FIRMA != ''
+        uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - if: env.FIRMA != ''
+        run: npm ci --ignore-scripts && npx cap sync android
+      - if: env.FIRMA != ''
+        run: echo "$FIRMA" | base64 -d > "$RUNNER_TEMP/firma.jks"
+      - if: env.FIRMA != ''
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+        working-directory: android
+        env: { FIRMA_ARCHIVO: "${{ runner.temp }}/firma.jks", VERSION: "${{ github.run_number }}" }
+      - if: env.FIRMA != ''
+        run: cp android/app/build/outputs/apk/release/app-release.apk El-Rincon-del-Lector.apk
+      - name: Subir el instalador
+        if: env.FIRMA != ''
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "v1.0.${{ github.run_number }}" El-Rincon-del-Lector.apk --title "El Rincón del Lector 1.0.${{ github.run_number }}" --notes "Descarga el archivo .apk y ábrelo en el móvil Android." --latest
