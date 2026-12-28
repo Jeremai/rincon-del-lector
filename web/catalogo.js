@@ -5,7 +5,13 @@ window.CATALOGO = (() => {
   const isbn = s => { s = String(s).replace(/[\s-]/g, '').toUpperCase(); if (/^\d{9}[\dX]$/.test(s)) { const b = '978' + s.slice(0, 9); return b + (10 - [...b].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10) % 10; } return /^97[89]\d{10}$/.test(s) && [...s].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10 === 0 ? s : ''; };
   const pedir = async u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 9000); try { const r = await fetch(u, { signal: c.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); } };
   const texto = h => { const d = new DOMParser().parseFromString(String(h || ''), 'text/html'); return d.body.textContent.trim().slice(0, 6000); };
-  const libro = o => ({ id: NUBE.uuid(), isbn: '', title: '', author: '', saga: '', n: 0, genre: 'Narrativa', pages: 250, year: '', syn: '', cover: '', src: '', ...o });
+  // «Temor a la luz / Fear of Light» → «Temor a la luz»; «Black Bird Academy 2: Temor a la luz» → «Temor a la luz»
+  const limpios = new Map();
+  const limpio = (t, saga = '') => { const k = t + '|' + saga; if (limpios.has(k)) return limpios.get(k); let x = String(t || '').trim(); const p = x.split(/\s+\/\s+/).filter(Boolean);
+    if (p.length === 2) { const i = p.findIndex(y => enEspanol(y)), otro = p[1 - i]; if (i >= 0 && !enEspanol(otro) && cuenta(otro, ING)) x = p[i]; } // dos obras en un tomo se quedan como están
+    if (saga) { const m = x.match(/^(.+?)[\s,]+(?:n[º.°]\s*|vol\.?\s*|libro\s+)?\d{1,2}\s*[:.–-]\s*(.{3,})$/i); if (m && plano(m[1]) === plano(saga)) x = m[2]; }
+    limpios.set(k, x); return x; };
+  const libro = o => { const b = { id: NUBE.uuid(), isbn: '', title: '', author: '', saga: '', n: 0, genre: 'Narrativa', pages: 250, year: '', syn: '', cover: '', src: '', ...o }; b.title = limpio(b.title, b.saga); return b; };
   // «Título (Saga, 3)» o «Título (Saga 3)»
   const partir = t => { const m = String(t || '').match(/^(.*?)\s*\((.+?)[\s,#:nº.-]*(\d{1,2})\)\s*$/i); return m ? { title: m[1].trim(), saga: m[2].replace(/^(serie|saga|colección)\s+/i, '').trim(), n: +m[3] } : { title: String(t || '').trim() }; };
   let fuentes = {};
@@ -117,5 +123,5 @@ window.CATALOGO = (() => {
       setTimeout(paso, 90); }; paso(); }
   async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
     let otro = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; otro ||= x; } return { isbn: '', otro }; }
-  return { buscar, saga, deQueSaga, mano, espanol, sinopsisEs, completar, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
+  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
 })();
