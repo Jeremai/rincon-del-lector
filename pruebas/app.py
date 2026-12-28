@@ -14,15 +14,17 @@ def wd(u):
     from urllib.parse import urlparse,parse_qs
     q={k:v[0] for k,v in parse_qs(urlparse(u).query).items()}; q.setdefault('ids','')
     id=lambda i:{'mainsnak':{'datavalue':{'value':{'id':i}}},'rank':'normal'}
-    L={'Q1':('Nacidos de la bruma (serie)','Mistborn'),'Q11':('El imperio final','The Final Empire'),'Q12':('El pozo de la ascensión','The Well of Ascension'),'Q13':('','The Hero of Ages'),'Q14':('El imperio final','The Final Empire'),'Q9':('','Brandon Sanderson'),'Q8':('Otro','Otro'),'Q2':('',''),'Q21':('Harry Potter y la piedra filosofal','x'),'Q22':('Harry Potter y la cámara secreta','x')}
+    L={'Q1':('Nacidos de la bruma (serie)','Mistborn'),'Q11':('El imperio final','The Final Empire'),'Q12':('El pozo de la ascensión','The Well of Ascension'),'Q13':('','The Hero of Ages'),'Q14':('El imperio final','The Final Empire'),'Q9':('','Brandon Sanderson'),'Q8':('Otro','Otro'),'Q2':('',''),'Q21':('Harry Potter y la piedra filosofal','x'),'Q22':('Harry Potter y la cámara secreta','x'),'Q3':('La saga de Geralt de Rivia','The Witcher'),'Q7':('Andrzej Sapkowski','Andrzej Sapkowski'),'Q31':('El último deseo','The Last Wish'),'Q32':('La espada del destino','Sword of Destiny'),'Q33':('La sangre de los elfos','Blood of Elves'),'Q34':('Tiempo de odio','Time of Contempt'),'Q35':('Bautismo de fuego','Baptism of Fire'),'Q36':('La torre de la golondrina','The Tower of the Swallow')}
     def ent(i):
         e={'labels':{k:{'value':v} for k,v in zip(('es','en'),L[i]) if v}}
         if i=='Q2': e={'labels':{'mul':{'value':'Harry Potter'}}}
         if i in('Q11','Q12','Q13'): c=id('Q1'); c['qualifiers']={'P1545':[{'datavalue':{'value':i[-1]}}]}; e['claims']={'P179':[c],'P50':[id('Q9')],'P31':[id('Q47461344')]}
         if i in('Q21','Q22'): c=id('Q2'); c['qualifiers']={'P1545':[{'datavalue':{'value':i[-1]}}]}; e['claims']={'P179':[c],'P50':[id('Q9')]}
+        if i[:2]=='Q3' and len(i)==3: c=id('Q3'); c['qualifiers']={'P1545':[{'datavalue':{'value':i[-1]}}]}; e['claims']={'P179':[c],'P50':[id('Q7')]}
         if i=='Q14': e['claims']={'P179':[id('Q1')],'P50':[id('Q8')]}
         return e
     if q['action']=='wbgetentities': return {'entities':{i:ent(i) for i in q['ids'].split('|')}}
+    if q['action']=='query' and q['srsearch'].endswith('=Q3'): return {'query':{'search':[{'title':'Q3%d'%i} for i in range(1,7)]}}
     if q['action']=='query' and q['srsearch'].endswith('=Q2'): return {'query':{'search':[{'title':'Q21'},{'title':'Q22'}]}}
     if q.get('search')=='Prueba mul': return {'search':[{'id':'Q21'}]}
     if q['action']=='query': return {'query':{'search':[{'title':i} for i in('Q13','Q11','Q12')]}}
@@ -81,4 +83,12 @@ with sync_playwright() as p:
     l.evaluate("document.querySelector('.mini').click()"); l.wait_for_timeout(900); t=l.locator('.plank').all_inner_texts(); ok('saga a mano con su balda, aunque tenga un solo libro: '+str(t),any('Mi colección' in x and '1/2' in x for x in t)); l.screenshot(path='/tmp/p14.png'); l.click('.balda[data-k="Mi colección"] .sp:not(.gh)'); l.click('[data-a=completar]'); l.wait_for_timeout(1500); l.click('[data-a=close]'); ok('lo automático no la deshace',any('Mi colección' in x for x in l.locator('.plank').all_inner_texts()))
     l.click('.balda[data-k="Mi colección"] .sp:not(.gh)'); l.click('[data-a=sagabook]'); l.click('[data-a=sgfuera]'); l.wait_for_timeout(150); ok('se puede deshacer',not any('Mi colección' in x for x in l.locator('.plank').all_inner_texts())); l.click('#back')
     l.click('[data-a=cfg]'); l.click('[data-a=borrar]'); l.fill('#x-1','BORRAR'); l.click('#xform .hot'); l.wait_for_selector('#pform:not([hidden])'); l.fill('#p-correo','leo@prueba.es'); l.fill('#p-clave','contrasena-de-prueba'); l.click('#pok'); l.wait_for_selector('#perr:not([hidden])'); ok('cuenta borrada: ya no entra',True)
+    c4,g=movil(b); c4.route(re.compile('covers.prueba'),lambda r:r.abort()); alta(g,'Eva',cod); g.wait_for_selector('#puerta',state='hidden'); sin(g)
+    V="(async()=>{const k=Object.keys(localStorage).find(k=>/auth-token/.test(k)),t=JSON.parse(localStorage[k]),h={authorization:'Bearer '+t.access_token,apikey:CONFIG.clave,'content-type':'application/json'};%s})()"
+    g.evaluate(V%"const L=[['El último deseo',1,'','google|serie:Q3'],['La espada del destino',2,'Tiempo de odio','wikidata|serie:Q3'],['La sangre de los elfos',3,'Bautismo de fuego','wikidata|serie:Q3'],['Tiempo de odio',4,'La torre de la golondrina','wikidata|serie:Q3']];for(const[titulo,numero,c,fuente]of L)await fetch(CONFIG.url+'/rest/v1/libros',{method:'POST',headers:h,body:JSON.stringify({id:crypto.randomUUID(),titulo,autor:'Andrzej Sapkowski',saga:'La saga de Geralt de Rivia',numero,fuente,paginas:200,portada:c?`https://covers.prueba/${encodeURIComponent(c)}.jpg`:null,creado_por:t.user.id})})")
+    g.reload(); g.wait_for_selector('#puerta',state='hidden'); g.wait_for_timeout(3000); sin(g); g.wait_for_timeout(1500); sin(g)
+    from urllib.parse import unquote
+    f={x['titulo']:(unquote(x['portada'] or '').split('/')[-1][:-4],x['paginas'],x['fuente']) for x in g.evaluate(V%"return (await fetch(CONFIG.url+'/rest/v1/libros?select=*',{headers:h})).json()") if 'Sapkowski' in x['autor']}
+    ok('repara las portadas cambiadas: '+str(f),[f[t][0] for t in('El último deseo','La espada del destino','La sangre de los elfos','Tiempo de odio')]==['El último deseo','La espada del destino','Blood of Elves','Tiempo de odio'] and f['Tiempo de odio'][1]==320 and 'wikidata2' in f['Tiempo de odio'][2])
+    j=g.evaluate("CATALOGO.saga({serie:'Q3',saga:'La saga de Geralt de Rivia',titulo:'El último deseo',autor:'Andrzej Sapkowski'}).then(v=>v.map(b=>b.n+' '+b.title+'='+decodeURIComponent(b.cover).split('/').pop()))"); ok('cada tomo con su portada aunque la numeración no coincida: '+str(j),len(j)==6 and j[4]=='5 Bautismo de fuego=Bautismo de fuego.jpg' and j[2].endswith('Blood of Elves.jpg'))
 print(f'{mal} FALLOS' if mal else 'TODO BIEN')

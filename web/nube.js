@@ -37,7 +37,7 @@ window.NUBE = (() => {
     for (const b of [...S.custom]) { const r = aLibro(b), j = JSON.stringify(r); if (sombra.lib[b.id] === undefined) {
         const { error } = await sb.from('libros').insert(r);
         if (error?.code === '23505' && /libros_pkey/.test(error.message)) { sombra.lib[b.id] = j; b.mio = false; }
-        else if (error?.code === '23505' && r.isbn) { const y = await va(sb.from('libros').select('*').eq('isbn', r.isbn).maybeSingle()); if (!y) throw error; cambiar(S, b.id, y.id); if (!S.custom.some(x => x.id === y.id)) S.custom.push(deLibro(y)); sombra.lib[y.id] = ''; poner(S); }
+        else if (error?.code === '23505' && r.isbn) { const y = await va(sb.from('libros').select('*').eq('isbn', r.isbn).maybeSingle()); if (!y) throw error; if (/^wikidata\|/.test(y.fuente || '')) { b.isbn = ''; await va(sb.from('libros').insert({ ...r, isbn: null })); sombra.lib[b.id] = JSON.stringify(aLibro(b)); b.mio = true; continue; } cambiar(S, b.id, y.id); if (!S.custom.some(x => x.id === y.id)) S.custom.push(deLibro(y)); sombra.lib[y.id] = ''; poner(S); }
         else if (error && error.code !== '23505') throw error; else { sombra.lib[b.id] = j; b.mio = true; } }
       else if (b.mio && sombra.lib[b.id] && sombra.lib[b.id] !== j) { const { id, creado_por, ...resto } = r; let { error } = await sb.from('libros').update(resto).eq('id', id); if (error?.code === '23505') { b.isbn = ''; ({ error } = await sb.from('libros').update({ ...resto, isbn: null }).eq('id', id)); } if (error) throw error; sombra.lib[b.id] = JSON.stringify(aLibro(b)); } }
     await fotos(S);
@@ -55,7 +55,7 @@ window.NUBE = (() => {
   async function traer() {
     const [lib, est, ml, aj, yo] = await Promise.all([todo('libros', 'id'), todo('estanterias', 'posicion'), todo('mis_libros', 'libro'), todo('ajustes', 'usuario'), va(sb.from('perfiles').select('nombre').eq('id', uid).maybeSingle())]);
     if (yo) nombre = yo.nombre;
-    if (sucio) return; // se ha tocado algo mientras tanto: manda lo de aquí
+    if (sucio) return false; // se ha tocado algo mientras tanto: primero se manda y luego se vuelve a traer
     const S = leer() || {}, viejo = S.u || {}, N = { ...S, v: S.v || 'lib', cur: S.cur || 0, custom: lib.map(deLibro), u: {}, cases: est.map(e => ({ id: e.id, name: e.nombre, by: e.ordenar_por, ord: e.orden })), v6: 1 };
     const d = aj[0]?.datos || {}; Object.assign(N, { room: d.room || 'rincon', wood: d.wood || 'oak', gh: d.gh ?? true, deco: d.deco || null, pzOff: d.pzOff || [], ads: d.ads, goal: d.goal || {}, noSaga: d.noSaga, oculto: d.oculto || [], foto: d.fp && d.fp === S.fp ? S.foto : '', fp: d.fp });
     for (const r of ml) { const o = viejo[r.libro]; N.u[r.libro] = { own: r.tengo ? 1 : 0, wish: r.deseado ? 1 : 0, shelf: r.estanteria || undefined, got: r.conseguido || '', read: r.lecturas[0] || '', prev: r.lecturas.slice(1), now: r.leyendo, rate: r.valoracion, note: r.notas, loan: r.prestado_a, ed: r.edicion, fp: r.foto, pp: r.cambios.paginas, ch: r.cambios.ficha, photo: r.foto && o?.fp === r.foto ? o.photo : '' }; }
@@ -73,7 +73,7 @@ window.NUBE = (() => {
   const red = e => !navigator.onLine || /fetch|network|load failed/i.test(e?.message || '') || e?.name === 'AuthRetryableFetchError';
   function sincronizar(conTraer) {
     if (!uid) return; clearTimeout(t2);
-    enCurso = (enCurso || Promise.resolve()).then(async () => { if (!uid) return; try { decir('guardando'); if (!sombra) sombra = vacio(); if (sucio) await enviar(); if (conTraer) await traer(); if (sucio) await enviar(); decir('ok'); } catch (e) { sucio = true; console.warn(e); decir(red(e) ? 'sinred' : 'error'); } await guardarLocal(); });
+    enCurso = (enCurso || Promise.resolve()).then(async () => { if (!uid) return; try { decir('guardando'); if (!sombra) sombra = vacio(); for (let i = 0; i < 3; i++) { if (sucio) await enviar(); if (!conTraer || await traer() !== false) break; } if (sucio) await enviar(); decir('ok'); } catch (e) { sucio = true; console.warn(e); decir(red(e) ? 'sinred' : 'error'); } await guardarLocal(); });
     return enCurso;
   }
   addEventListener('online', () => sincronizar(true));

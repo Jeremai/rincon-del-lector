@@ -44,7 +44,7 @@ window.CATALOGO = (() => {
   const sagasWd = new Map();
   async function librosWd(s, nom) { if (sagasWd.has(s)) return sagasWd.get(s);
     const l = (await wd({ action: 'query', list: 'search', srlimit: '50', srsearch: 'haswbstatement:P179=' + s })).query?.search || [], f = await fichas(l.map(x => x.title), 'labels|claims'), m = new Map();
-    for (const e of Object.values(f)) { const n = ordinal(e, s); if (!n || !refs(e, 'P50').length || refs(e, 'P31').some(x => ['Q3331189', 'Q11424', 'Q7889'].includes(x))) continue; const t = nombre(e) || nombreI(e); if (!t) continue; const y = m.get(n); if (!y || (!y.es && nombre(e))) m.set(n, { n, title: t, es: !!nombre(e) || enEspanol(t), year: +(valor(e.claims.P577?.[0])?.time || '').slice(1, 5) || '', aut: refs(e, 'P50')[0] }); }
+    for (const e of Object.values(f)) { const n = ordinal(e, s); if (!n || !refs(e, 'P50').length || refs(e, 'P31').some(x => ['Q3331189', 'Q11424', 'Q7889'].includes(x))) continue; const t = nombre(e) || nombreI(e); if (!t) continue; const y = m.get(n); if (!y || (!y.es && nombre(e))) m.set(n, { n, title: t, en: nombreI(e), es: !!nombre(e) || enEspanol(t), year: +(valor(e.claims.P577?.[0])?.time || '').slice(1, 5) || '', aut: refs(e, 'P50')[0] }); }
     const v = [...m.values()].sort((a, b) => a.n - b.n), na = await fichas([...new Set([s, ...v.map(x => x.aut)])], 'labels'); for (const x of v) x.author = nombre(na[x.aut]) || nombreI(na[x.aut]);
     const o = { serie: s, es: !!(nombre(na[s]) || na[s]?.labels?.mul), saga: (nombre(na[s]) || nom || nombreI(na[s])).replace(/\s*\((serie|saga|novelas?|libros?).*\)$/i, ''), l: v }; sagasWd.set(s, o); return o; }
   async function sagaWd(b) { const s0 = serie(b); if (/^Q/.test(s0)) { const o = await librosWd(s0); return { ...o, n: b.n }; }
@@ -54,14 +54,20 @@ window.CATALOGO = (() => {
       const f = await fichas(ids, 'claims'), c = ids.map(i => f[i]).filter(e => refs(e, 'P179').length && refs(e, 'P50').length); if (!c.length) continue; const na = await fichas([...new Set(c.flatMap(e => refs(e, 'P50')))], 'labels');
       const e = c.find(e => refs(e, 'P50').some(a => plano(nombre(na[a]) + ' ' + nombreI(na[a])).split(' ').includes(ap))); if (!e) continue;
       const ss = refs(e, 'P179'), s = ss.find(i => ordinal(e, i)) || ss[0], o = await librosWd(s); if (o.l.length > 1 && o.saga) return { ...o, n: ordinal(e, s) }; } return null; }
-  const comoLibro = (x, s) => libro({ title: x.title, author: x.author, saga: s.saga, n: x.n, year: x.year, src: 'wikidata|serie:' + s.serie, es: x.es, p0: true });
+  const mismoTitulo = (a, b, saga) => { const s = plano(saga), f = t => plano(String(t).split(/[:(]/)[0]).replace(/^(the|a|an|el|la|los|las|un|una) /, ''), corto = t => s && t.startsWith(s + ' ') ? t.slice(s.length + 1).replace(/^(y|and) /, '').replace(/^(the|el|la|los|las) /, '') : t; const x = f(a), y = f(b); return !!x && !!y && (x === y || corto(x) === corto(y)); };
+  const comoLibro = (x, s) => libro({ title: x.title, author: x.author, saga: s.saga, n: x.n, year: x.year, src: 'wikidata2|serie:' + s.serie, es: x.es, p0: true });
   // manda Wikidata, que está en español, y Hardcover rellena portadas y números que falten
   async function saga(p) { const [w, h] = await Promise.all([sagaWd({ title: p.titulo || '', author: p.autor || '', src: /^Q/.test(p.serie || '') ? 'x|serie:' + p.serie : '', n: 0 }).catch(() => null), nube({ tipo: 'saga', ...p, serie: /^Q/.test(p.serie || '') ? 0 : +p.serie || 0 }).then(x => x.h).catch(() => [])]);
-    const m = new Map(h.map(b => [b.n, b])); if (w) for (const x of w.l) { const y = m.get(x.n), z = comoLibro(x, w); if (y) { if (!x.es && (y.es || enEspanol(y.title))) z.title = y.title; z.es = x.es || y.es; for (const k of ['isbn', 'cover', 'year']) z[k] ||= y[k]; if (!y.p0) { z.pages = y.pages; z.p0 = false; } if (sinopsisEs(y.syn)) z.syn = y.syn; } m.set(x.n, z); }
+    // cada fuente numera a su manera (los relatos cuentan o no): portada, ISBN y páginas se emparejan por título, nunca solo por número
+    const m = new Map(), usados = new Set(); if (!w) for (const b of h) m.set(b.n, b); else {
+      const pares = new Map(); for (const x of w.l) { const y = h.find(b => !usados.has(b) && mismoTitulo(b.title, x.title, p.saga || w.saga)) || h.find(b => !usados.has(b) && x.en && mismoTitulo(b.title, x.en, p.saga || w.saga)); if (y) { pares.set(x, y); usados.add(y); } }
+      const l = [...pares], igual = l.every(([x, y]) => x.n === y.n); // solo si las dos cuentan igual vale también el número
+      for (const x of w.l) { const y = pares.get(x) || (igual && l.length > 1 ? h.find(b => !usados.has(b) && b.n === x.n) : null), z = comoLibro(x, w); if (y) { usados.add(y); if (!x.es && (y.es || enEspanol(y.title))) z.title = y.title; z.es = x.es || y.es; for (const k of ['isbn', 'cover', 'year']) z[k] ||= y[k]; if (!y.p0) { z.pages = y.pages; z.p0 = false; } if (sinopsisEs(y.syn)) z.syn = y.syn; } m.set(x.n, z); }
+      if (igual) for (const b of h) if (!usados.has(b) && !m.has(b.n)) m.set(b.n, b); }
     return [...m.values()].sort((a, b) => a.n - b.n).map(b => ({ ...b, saga: p.saga || w?.saga || b.saga })); }
   // completa portada, sinopsis en español, páginas e ISBN de un libro que ha llegado con pocos datos
   async function completar(b) { if (b.cover && b.syn && sinopsisEs(b.syn) && !b.p0) return false; let c = false;
-    try { const t = plano(b.title), x = (await nube({ q: `${b.title} ${b.author.split(',')[0]}`.slice(0, 190) })).g.filter(y => espanol(y) && (plano(y.title) === t || plano(y.title).endsWith(' ' + t) || t.endsWith(' ' + plano(y.title)))).sort((a, d) => !!d.cover + !!d.syn - !!a.cover - !!a.syn)[0];
+    try { const t = plano(b.title), x = (await nube({ q: `${b.title} ${b.author.split(',')[0]}`.slice(0, 190) })).g.filter(y => espanol(y) && (!y.author || plano(y.author).includes(plano(b.author.split(',')[0]).split(' ').at(-1))) && (plano(y.title) === t || plano(y.title).endsWith(' ' + t) || t.endsWith(' ' + plano(y.title)))).sort((a, d) => !!d.cover + !!d.syn - !!a.cover - !!a.syn)[0];
       if (x) { for (const k of ['cover', 'isbn', 'year']) if (!b[k] && x[k]) { b[k] = x[k]; c = true; } if (x.syn && (!b.syn || !sinopsisEs(b.syn))) { b.syn = x.syn; c = true; } if (b.p0 && !x.p0) { b.pages = x.pages; b.p0 = false; c = true; } } } catch {}
     if (!b.syn && b.obra) { const y = await sinopsis(b); if (y) { b.syn = y; c = true; } } return c; }
   // traducción automática por trozos, para sinopsis
