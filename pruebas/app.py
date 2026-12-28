@@ -10,8 +10,26 @@ def ruta(r):
     elif 'covers' in u: r.abort()
     elif '/works/' in u: r.fulfill(json={'description':{'value':'Una sinopsis.'}},headers={'access-control-allow-origin':'*'})
     else: r.fulfill(json=OL,headers={'access-control-allow-origin':'*'})
+def wd(u):
+    from urllib.parse import urlparse,parse_qs
+    q={k:v[0] for k,v in parse_qs(urlparse(u).query).items()}; q.setdefault('ids','')
+    id=lambda i:{'mainsnak':{'datavalue':{'value':{'id':i}}},'rank':'normal'}
+    L={'Q1':('Nacidos de la bruma (serie)','Mistborn'),'Q11':('El imperio final','The Final Empire'),'Q12':('El pozo de la ascensión','The Well of Ascension'),'Q13':('','The Hero of Ages'),'Q14':('El imperio final','The Final Empire'),'Q9':('','Brandon Sanderson'),'Q8':('Otro','Otro'),'Q2':('',''),'Q21':('Harry Potter y la piedra filosofal','x'),'Q22':('Harry Potter y la cámara secreta','x')}
+    def ent(i):
+        e={'labels':{k:{'value':v} for k,v in zip(('es','en'),L[i]) if v}}
+        if i=='Q2': e={'labels':{'mul':{'value':'Harry Potter'}}}
+        if i in('Q11','Q12','Q13'): c=id('Q1'); c['qualifiers']={'P1545':[{'datavalue':{'value':i[-1]}}]}; e['claims']={'P179':[c],'P50':[id('Q9')],'P31':[id('Q47461344')]}
+        if i in('Q21','Q22'): c=id('Q2'); c['qualifiers']={'P1545':[{'datavalue':{'value':i[-1]}}]}; e['claims']={'P179':[c],'P50':[id('Q9')]}
+        if i=='Q14': e['claims']={'P179':[id('Q1')],'P50':[id('Q8')]}
+        return e
+    if q['action']=='wbgetentities': return {'entities':{i:ent(i) for i in q['ids'].split('|')}}
+    if q['action']=='query' and q['srsearch'].endswith('=Q2'): return {'query':{'search':[{'title':'Q21'},{'title':'Q22'}]}}
+    if q.get('search')=='Prueba mul': return {'search':[{'id':'Q21'}]}
+    if q['action']=='query': return {'query':{'search':[{'title':i} for i in('Q13','Q11','Q12')]}}
+    return {'search':[{'id':'Q14'},{'id':'Q11'}]} if q.get('search')=='El imperio final' else None
 def otros(r):
     u=r.request.url
+    if 'wikidata' in u and wd(u): return r.fulfill(json=wd(u),headers={'access-control-allow-origin':'*'})
     if 'wikidata' in u: r.fulfill(json={'search':[{'display':{'label':{'value':'Goblet','language':'en'}},'match':{'text':'The Goblet of Fire'}},{'display':{'label':{'value':'El cáliz de fuego','language':'es'},'description':{'value':'novela de J. K. Rowling'}},'match':{'text':'The Goblet of Fire'}}] if 'Goblet' in u else []},headers={'access-control-allow-origin':'*'})
     else: r.fulfill(json={'responseStatus':200,'responseData':{'translatedText':'Traducción automática'}},headers={'access-control-allow-origin':'*'})
 def movil(b,**k):
@@ -48,8 +66,12 @@ with sync_playwright() as p:
     for t,g,n in(('La piedra filosofal','Saga Harry potter','1'),('El Prisionero de Azkaban','','')):
         l.click('[data-a=add]'); l.click('#man summary'); l.fill('#m-title',t); l.fill('#m-author','Rowling'); l.fill('#m-saga',g); l.fill('#m-n',n); l.click('#form .hot'); l.wait_for_timeout(300); l.click('[data-a=close]')
     l.click('[data-a=add]'); l.fill('#q','secreta'); l.wait_for_timeout(900); l.click('#res [data-b] >> nth=0'); l.wait_for_timeout(200); l.click('[data-a=completar]'); l.wait_for_function("/Falta este|Faltan|Ya están/.test(document.querySelector('#rest')?.textContent||'')"); t=l.inner_text('#rest').replace(chr(10),' '); ok('une la saga aunque el nombre cambie: '+t,'Ya están todos' in t); l.click('[data-a=close]')
-    l.evaluate("document.querySelector('.mini')?.click()"); l.wait_for_timeout(900); ok('los tres juntos en la balda',l.locator('.balda').first.locator('.sp:not(.gh)').count()==3); l.screenshot(path='/tmp/p12.png'); l.click('#back')
+    l.evaluate("document.querySelector('.mini')?.click()"); l.wait_for_timeout(900); ok('los tres juntos en la balda',l.locator('.balda').first.locator('.sp:not(.gh)').count()==3); l.screenshot(path='/tmp/p12.png'); t=[x.get_attribute('title').lower() for x in l.locator('.sp').all()]; ok('ningún libro repetido como hueco: '+str(t),len(t)==len(set(t))); l.click('#back')
     ok('no toca los que ya están en español',l.evaluate("['La piedra filosofal','Cien años de soledad','La fundación','El imperio final','Elantris y otros','Memoria de tus ojos'].every(CATALOGO.enEspanol)&&!['The Final Empire','Golden Son','A Game of Thrones','La La Land','Dune'].some(CATALOGO.enEspanol)"))
+    j=l.evaluate("(async()=>{const s=await CATALOGO.deQueSaga({title:'El imperio final',author:'Brandon Sanderson',src:'google'}),v=await CATALOGO.saga({serie:s.serie,saga:s.saga,titulo:'El imperio final',autor:'Brandon Sanderson'});return [s.serie,s.saga,s.n,v.map(b=>b.n+' '+b.title).join('|')]})()"); ok('saga en español desde Wikidata: '+str(j),j[:3]==['Q1','Nacidos de la bruma',1] and '2 El pozo de la ascensión' in j[3] and j[3].startswith('1 El imperio final'))
+    ok('saga con el mismo nombre en todos los idiomas',l.evaluate("CATALOGO.deQueSaga({title:'Prueba mul',author:'Brandon Sanderson',src:'google'}).then(x=>x.saga+x.n+x.es)")=='Harry Potter1true')
+    ok('reconoce la sinopsis en inglés',l.evaluate("!CATALOGO.sinopsisEs('The story of a girl who is in love with the world and her book')&&CATALOGO.sinopsisEs('La historia de una chica que vive en el norte')&&CATALOGO.sinopsisEs('')"))
+    l.click('[data-a=add]'); l.fill('#q','mezcla'); l.wait_for_selector('[data-a=otros]'); t=l.inner_text('#res'); ok('solo salen los que están en español','El libro español' in t and 'The English Book' not in t); l.click('[data-a=otros]'); l.wait_for_function("document.querySelector('#res').textContent.includes('Traducción')||document.querySelector('#res').textContent.includes('English')"); ok('y se pueden ver los demás',l.locator('#res>div').count()>=2); l.click('[data-a=close]')
     ok('el título llega en español',l.evaluate("(async()=>{const x=[{title:'The Goblet of Fire',author:'J. K. Rowling',src:'hardcover'},{title:'Unknown Thing',author:'X',src:'hardcover'},{title:'Dune',author:'F',src:'google'}];await CATALOGO.aEspanol(x,{auto:true});return x.map(y=>y.title).join()})()")=='El cáliz de fuego,Traducción automática,Dune')
     l.click('[data-v=stats]'); l.wait_for_timeout(150); l.go_back(); l.wait_for_timeout(200); ok('Atrás vuelve a la biblioteca',l.inner_text('#title')=='Biblioteca'); l.evaluate("document.querySelector('.mini').click()"); l.wait_for_timeout(900); l.click('.sp:not(.gh) >> nth=0'); l.wait_for_timeout(150); l.go_back(); l.wait_for_timeout(200); ok('Atrás cierra la ficha y sigue en la estantería',not l.evaluate("document.querySelector('#dlg').open") and l.locator('.balda').count()>0); l.go_back(); l.wait_for_timeout(700); ok('y otra vez, vuelve a la habitación',l.locator('.room').count()==1)
     l.click('[data-a=cfg]'); l.click('[data-a=nuevasaga]'); l.fill('#sg-name','Mi colección'); l.fill('#sg-q','secreta'); l.wait_for_timeout(100); l.fill('#sg-q','azkaban'); l.click('[data-sa]'); l.fill('#sg-new','Un hueco mío'); l.click('#nform button'); l.fill('[data-sn="1"]','7'); l.wait_for_timeout(100); l.screenshot(path='/tmp/p13.png'); l.click('[data-a=sgok]'); l.wait_for_timeout(200); sin(l); l.reload(); l.wait_for_selector('#puerta',state='hidden'); l.wait_for_timeout(900)
