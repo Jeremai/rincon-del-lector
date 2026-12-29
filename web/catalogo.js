@@ -16,8 +16,12 @@ window.CATALOGO = (() => {
     limpios.set(k, x); return x; };
   const libro = o => { const b = { id: NUBE.uuid(), isbn: '', title: '', author: '', saga: '', n: 0, genre: 'Varios', pages: 250, year: '', syn: '', cover: '', src: '', ...o }; b.title = limpio(b.title, b.saga); return b; };
   // «Título (Saga, 3)» o «Título (Saga 3)»
-  const partir = t => { const m = String(t || '').match(/^(.*?)\s*\((.+?)[\s,#:nº.-]*(\d{1,2})\)\s*$/i); return m ? { title: m[1].trim(), saga: m[2].replace(/^(serie|saga|colección)\s+/i, '').trim(), n: +m[3] } : { title: String(t || '').trim() }; };
+  const partir = t => { const m = String(t || '').match(/^(.*?)\s*\((.+?)[\s,#:nº.-]*(\d{1,2})\)\s*$/i); return m && /[a-zà-ÿ]{2}/i.test(m[2]) ? { title: m[1].trim(), saga: m[2].replace(/^(serie|saga|colección)\s+/i, '').trim(), n: +m[3] } : { title: String(t || '').trim() }; };
   let fuentes = {};
+  // «Fairy Tail 11», «Fairy Tail nº 01/63», «Fairy Tail, Vol. 3»: la serie y el número salen del propio título
+  const tomos = new Map(), tomo = t => { t = String(t || '').trim(); if (tomos.has(t)) return tomos.get(t);
+    const m = t.match(/^(.*?[a-zà-ÿ\u3040-\u9fff!?].*?)(?:[\s,.:;–-]+|(?=\())\(?((?:n[º°]|n\.[º°]?|no\.|n[uú]m(?:ero)?\.?|vol(?:umen|ume)?\.?|tomo|#)\s*)?0*(\d{1,3})\)?(?:\s*(?:\/|de)\s*\d{1,3})?(?:\s*\([^)]*\))?(?:\s*[:–-]\s+(.+))?$/i);
+    const o = m && +m[3] > 0 ? { saga: m[1].replace(/[\s,.:;–-]+$/, ''), n: +m[3], claro: !!m[2] || /\/\s*\d+/.test(t) } : null; tomos.set(t, o); return o; };
   const deNube = b => { const p = b.saga ? { title: String(b.title).replace(/\s*\([^)]*\d+\)\s*$/, '').trim() } : partir(b.title); return libro({ ...p, ed: b.editorial || '', gen: b.generos || '', isbn: isbn(b.isbn || ''), author: b.author || '', saga: b.saga || p.saga || '', n: b.saga ? +b.n || 0 : p.n || 0, genre: genero(b.generos), pages: b.pages || 250, year: b.year || '', syn: texto(b.syn), cover: /^https:/.test(b.cover || '') ? b.cover : '', src: b.src + (b.serie ? '|serie:' + b.serie : ''), p0: !b.pages, es: b.idioma === 'es' }); };
   const nube = async p => { const d = await NUBE.catalogo(p); fuentes = d.fuentes || {}; return { g: (d.google || []).map(deNube), h: (d.hardcover || []).map(deNube), v: d.v || 1 }; };
   const serie = b => (String(b.src || '').match(/serie:(Q?\d+)/) || [])[1] || 0, mano = b => /\|mano/.test(b.src || '');
@@ -93,7 +97,9 @@ window.CATALOGO = (() => {
       const l = [...pares], igual = l.every(([x, y]) => x.n === y.n); // solo si las dos cuentan igual vale también el número
       for (const x of w.l) { const y = pares.get(x) || (igual && l.length > 1 ? h.find(b => !usados.has(b) && b.n === x.n) : null), z = comoLibro(x, w); if (y) { usados.add(y); if (!x.es && (y.es || enEspanol(y.title))) z.title = y.title; z.es = x.es || y.es; for (const k of ['isbn', 'cover', 'year']) z[k] ||= y[k]; if (!y.p0) { z.pages = y.pages; z.p0 = false; } if (sinopsisEs(y.syn)) z.syn = y.syn; } m.set(x.n, z); }
       if (igual) for (const b of h) if (!usados.has(b) && !m.has(b.n)) m.set(b.n, b); }
-    return [...m.values()].sort((a, b) => a.n - b.n).map(b => ({ ...b, saga: p.saga || w?.saga || b.saga })); }
+    // los tomos de un manga se llaman como la serie y su número, sin traducir nada
+    const nom = p.saga || w?.saga || '', num = b => { const t = tomo(b.title); return t && t.n === b.n && nom && [plano(nom), plano(b.saga)].includes(plano(t.saga)); };
+    return [...m.values()].sort((a, b) => a.n - b.n).map(b => ({ ...b, ...(num(b) && { title: `${nom} ${b.n}`, es: true }), saga: nom || b.saga })); }
   // completa portada, sinopsis en español, páginas e ISBN de un libro que ha llegado con pocos datos
   async function completar(b) { if (/issn:/.test(b.src || '')) return false; if (b.cover && b.syn && sinopsisEs(b.syn) && !b.p0) return false; let c = false;
     try { const t = plano(b.title), x = (await nube({ q: `${b.title} ${b.author.split(',')[0]}`.slice(0, 190) })).g.filter(y => espanol(y) && (!y.author || plano(y.author).includes(plano(b.author.split(',')[0]).split(' ').at(-1))) && (plano(y.title) === t || plano(y.title).endsWith(' ' + t) || t.endsWith(' ' + plano(y.title)))).sort((a, d) => !!d.cover + !!d.syn - !!a.cover - !!a.syn)[0];
@@ -140,6 +146,7 @@ window.CATALOGO = (() => {
     const w = await sagaWd(b).catch(() => null); if (w) return { serie: w.serie, saga: w.saga, n: w.n, es: w.es };
     if (b.isbn) x = (await nube({ isbn: b.isbn })).h.find(serie);
     if (!x) x = (await nube({ q: `${b.title} ${b.author.split(',')[0]}`.slice(0, 190) })).h.find(y => serie(y) && clave(y) === clave(b));
+    const m = tomo(b.title); if (!x && m) { const s = plano(b.saga || m.saga); x = (await nube({ q: `${m.saga} ${m.n} ${b.author.split(',')[0]}`.slice(0, 190) })).h.find(y => serie(y) && (plano(y.saga) === s || plano(tomo(y.title)?.saga || '') === s)); if (x) return { serie: serie(x), saga: b.saga || m.saga, n: b.n || m.n, es: true }; }
     return x ? { serie: serie(x), saga: x.saga, n: x.n } : null; }
   async function sinopsis(b) { if (b.syn || !b.obra) return ''; try { const d = (await pedir(`https://openlibrary.org${b.obra}.json`)).description; return texto(typeof d === 'string' ? d : d?.value); } catch { return ''; } }
 
@@ -175,5 +182,5 @@ window.CATALOGO = (() => {
       setTimeout(paso, 90); }; paso(); }
   async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
     let otro = '', gr = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; if (issn(x)) { if (x.includes('+')) return { isbn: x }; gr = x; } otro ||= x; } return { isbn: gr, otro }; }
-  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, comics, mismaEdicion, prefijo, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, issn, SERIES, generoDe, clave, genero };
+  return { buscar, saga, deQueSaga, tomo, mano, espanol, limpio, sinopsisEs, completar, comics, mismaEdicion, prefijo, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, issn, SERIES, generoDe, clave, genero };
 })();
