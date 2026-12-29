@@ -18,7 +18,7 @@ window.NUBE = (() => {
     S.cases.forEach((c, i) => f.est[c.id] = { id: c.id, usuario: uid, nombre: c.name.slice(0, 60), ordenar_por: c.by, posicion: i, orden: c.ord || {} });
     for (const id in S.u) { const u = S.u[id]; if (!libros.has(id) || (!limpio(u) && !sombra.ml[id])) continue;
       f.ml[id] = { usuario: uid, libro: id, tengo: !!u.own, deseado: !!u.wish, estanteria: u.own && hay.has(u.shelf) ? u.shelf : null, conseguido: u.got || null, lecturas: [u.read, ...(u.prev || [])].filter(Boolean),
-        leyendo: u.now || null, valoracion: u.rate || 0, notas: (u.note || '').slice(0, 10000), prestado_a: (u.loan || '').slice(0, 80), edicion: u.ed === 'mia' ? 'mia' : 'col', foto: u.fp || null, cambios: { ...(u.pp && { paginas: u.pp }), ...(u.ch && { ficha: u.ch }) } }; }
+        leyendo: u.now || null, valoracion: u.rate || 0, notas: (u.note || '').slice(0, 10000), prestado_a: u.loan ? u.loan.slice(0, 60) + (u.ld ? '|' + u.ld : '') : '', edicion: u.ed === 'mia' ? 'mia' : 'col', foto: u.fp || null, cambios: { ...(u.pp && { paginas: u.pp }), ...(u.ch && { ficha: u.ch }) } }; }
     const { room, wood, gh, deco, pzOff, ads, goal, fp, noSaga, oculto, pared, mueble, pz, logros, amigos, premio } = S; f.aj = { usuario: uid, datos: { room, wood, gh, deco, pzOff, ads, goal, fp, noSaga, oculto, pared, mueble, pz, logros, amigos, premio } };
     return f;
   }
@@ -58,7 +58,7 @@ window.NUBE = (() => {
     if (sucio) return false; // se ha tocado algo mientras tanto: primero se manda y luego se vuelve a traer
     const S = leer() || {}, viejo = S.u || {}, N = { ...S, v: S.v || 'lib', cur: S.cur || 0, custom: lib.map(deLibro), u: {}, cases: est.map(e => ({ id: e.id, name: e.nombre, by: e.ordenar_por, ord: e.orden })), v6: 1 };
     const d = aj[0]?.datos || {}; Object.assign(N, { room: d.room || 'rincon', wood: d.wood || 'oak', gh: d.gh ?? true, deco: d.deco || null, pzOff: d.pzOff || [], ads: d.ads, goal: d.goal || {}, noSaga: d.noSaga, oculto: d.oculto || [], pared: d.pared, mueble: d.mueble || {}, pz: d.pz, logros: d.logros, amigos: d.amigos, premio: d.premio, foto: d.fp && d.fp === S.fp ? S.foto : '', fp: d.fp });
-    for (const r of ml) { const o = viejo[r.libro]; N.u[r.libro] = { own: r.tengo ? 1 : 0, wish: r.deseado ? 1 : 0, shelf: r.estanteria || undefined, got: r.conseguido || '', read: r.lecturas[0] || '', prev: r.lecturas.slice(1), now: r.leyendo, rate: r.valoracion, note: r.notas, loan: r.prestado_a, ed: r.edicion, fp: r.foto, pp: r.cambios.paginas, ch: r.cambios.ficha, photo: r.foto && o?.fp === r.foto ? o.photo : '' }; }
+    for (const r of ml) { const o = viejo[r.libro]; N.u[r.libro] = { own: r.tengo ? 1 : 0, wish: r.deseado ? 1 : 0, shelf: r.estanteria || undefined, got: r.conseguido || '', read: r.lecturas[0] || '', prev: r.lecturas.slice(1), now: r.leyendo, rate: r.valoracion, note: r.notas, loan: r.prestado_a.replace(/\|\d{4}-\d\d-\d\d$/, ''), ld: (r.prestado_a.match(/\|(\d{4}-\d\d-\d\d)$/) || [])[1] || '', ed: r.edicion, fp: r.foto, pp: r.cambios.paginas, ch: r.cambios.ficha, photo: r.foto && o?.fp === r.foto ? o.photo : '' }; }
     if (!N.cases.length) { N.cases = [{ id: uuid(), name: 'Mi primera estantería', by: 'saga' }]; sucio = true; }
     for (const id in N.u) if (N.u[id].own && !N.u[id].shelf) { N.u[id].shelf = N.cases[0].id; sucio = true; }
     N.cur = Math.min(N.cur, N.cases.length - 1);
