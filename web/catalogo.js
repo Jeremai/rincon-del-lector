@@ -1,6 +1,6 @@
 // Búsqueda de libros (Google Books y Hardcover a través de la función «catalogo» de Supabase, y Open Library) y lector de códigos
 window.CATALOGO = (() => {
-  const GEN = [[/fantas|magic|wizard|dragon/i, 'Fantasía'], [/science fiction|ciencia ficci|dystop|distop/i, 'Ciencia ficción'], [/myster|detective|crime|thriller|misterio|policia|suspens/i, 'Misterio'], [/horror|terror|ghost/i, 'Terror'], [/romance|love stories|romántic/i, 'Romance'], [/comic|graphic novel|manga|cómic/i, 'Cómic'], [/adventure|aventura|sea stories/i, 'Aventuras'], [/juvenile|children|infantil/i, 'Infantil'], [/history|biograph|philosoph|psycholog|self-help|essays|science|historia|ensayo|filosof/i, 'Ensayo']];
+  const GEN = [[/manga|sh[oō]nen|sh[oō]jo|seinen|josei/i, 'Manga'], [/comic|graphic novel|cómic|superhero/i, 'Cómic'], [/fantas|magic|wizard|dragon/i, 'Fantasía'], [/science fiction|ciencia ficci|dystop|distop/i, 'Ciencia ficción'], [/myster|detective|crime|thriller|misterio|policia|suspens/i, 'Misterio'], [/horror|terror|ghost/i, 'Terror'], [/romance|love stories|romántic/i, 'Romance'], [/adventure|aventura|sea stories/i, 'Aventuras'], [/juvenile|children|infantil/i, 'Infantil'], [/history|biograph|philosoph|psycholog|self-help|essays|science|historia|ensayo|filosof/i, 'Ensayo']];
   const genero = t => (GEN.find(g => g[0].test(t || '')) || [0, 'Narrativa'])[1];
   const isbn = s => { s = String(s).replace(/[\s-]/g, '').toUpperCase(); if (/^\d{9}[\dX]$/.test(s)) { const b = '978' + s.slice(0, 9); return b + (10 - [...b].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10) % 10; } return /^97[89]\d{10}$/.test(s) && [...s].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10 === 0 ? s : ''; };
   const pedir = async u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 9000); try { const r = await fetch(u, { signal: c.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); } };
@@ -23,6 +23,10 @@ window.CATALOGO = (() => {
   const ol = async q => ((await pedir(`https://openlibrary.org/search.json?lang=es&limit=15&fields=key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,editions,editions.title,editions.isbn,editions.cover_i,editions.language&q=${encodeURIComponent(q)}`)).docs || []).map(deOL);
   const olIsbn = async n => { const d = (await pedir(`https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys=ISBN:${n}`))['ISBN:' + n]; return d ? [libro({ ...partir(d.title), isbn: n, author: (d.authors || []).map(a => a.name).join(', '), genre: genero((d.subjects || []).map(s => s.name).join(' ')), pages: d.number_of_pages || 250, year: +(String(d.publish_date || '').match(/\d{4}/) || [''])[0] || '', cover: d.cover?.large ? d.cover.large.replace(/^http:/, 'https:') : '', src: 'openlibrary' })] : []; };
   const clave = b => (b.title + '|' + b.author.split(',')[0]).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9|]/g, '');
+  // cómics y revistas de grapa: 977 + ISSN de la serie, y al lado dos o cinco cifras con el número
+  const issn = s => { const m = String(s).replace(/[\s+-]/g, '').match(/^(977(\d{7})\d{3})(\d{5}|\d{2})?$/); return m && [...m[1]].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10 === 0 ? { ean: m[1], clave: m[2], n: +m[3] || 0 } : null; };
+  const SERIES = { 3081286: ['Absolute Batman', 'Scott Snyder, Nick Dragotta', 'Cómic'], 3081289: ['Absolute Wonder Woman', 'Kelly Thompson, Hayden Sherman', 'Cómic'] };
+  const generoDe = async b => { const x = await nube({ q: `${b.title} ${(b.author || '').split(',')[0]}`.slice(0, 190) }), ap = plano((b.author || '').split(',')[0]).split(' ').at(-1), g = [...x.h, ...x.g].filter(y => (!ap || plano(y.author).includes(ap)) && y.genre !== 'Narrativa').slice(0, 6).map(y => y.genre); return ['Manga', 'Cómic'].find(k => g.includes(k)) || g[0] || ''; };
   // junta la misma obra de varias fuentes: manda la primera y las demás rellenan lo que falte
   const sumar = (a, b) => { for (const k of ['isbn', 'cover', 'author', 'year', 'obra']) if (!a[k]) a[k] = b[k]; if (b.syn && ((!sinopsisEs(a.syn) && sinopsisEs(b.syn)) || (a.syn.length < 80 && b.syn.length > a.syn.length && sinopsisEs(b.syn) >= sinopsisEs(a.syn)))) a.syn = b.syn; a.es ||= b.es; if (!a.saga && b.saga) { a.saga = b.saga; a.n = b.n; } if (!serie(a) && serie(b)) a.src += '|serie:' + serie(b); if (a.genre === 'Narrativa') a.genre = b.genre; if (a.p0 && !b.p0) { a.pages = b.pages; a.p0 = false; } };
   const juntar = l => { const o = [], ci = new Map(), cc = new Map(); for (const b of l) { if (!b.title) continue; const y = (b.isbn && ci.get(b.isbn)) || cc.get(clave(b)), a = y || b; if (y) sumar(y, b); else o.push(b); if (b.isbn) ci.set(b.isbn, a); cc.set(clave(b), a); } return o; };
@@ -66,7 +70,7 @@ window.CATALOGO = (() => {
       if (igual) for (const b of h) if (!usados.has(b) && !m.has(b.n)) m.set(b.n, b); }
     return [...m.values()].sort((a, b) => a.n - b.n).map(b => ({ ...b, saga: p.saga || w?.saga || b.saga })); }
   // completa portada, sinopsis en español, páginas e ISBN de un libro que ha llegado con pocos datos
-  async function completar(b) { if (b.cover && b.syn && sinopsisEs(b.syn) && !b.p0) return false; let c = false;
+  async function completar(b) { if (/issn:/.test(b.src || '')) return false; if (b.cover && b.syn && sinopsisEs(b.syn) && !b.p0) return false; let c = false;
     try { const t = plano(b.title), x = (await nube({ q: `${b.title} ${b.author.split(',')[0]}`.slice(0, 190) })).g.filter(y => espanol(y) && (!y.author || plano(y.author).includes(plano(b.author.split(',')[0]).split(' ').at(-1))) && (plano(y.title) === t || plano(y.title).endsWith(' ' + t) || t.endsWith(' ' + plano(y.title)))).sort((a, d) => !!d.cover + !!d.syn - !!a.cover - !!a.syn)[0];
       if (x) { for (const k of ['cover', 'isbn', 'year']) if (!b[k] && x[k]) { b[k] = x[k]; c = true; } if (x.syn && (!b.syn || !sinopsisEs(b.syn))) { b.syn = x.syn; c = true; } if (b.p0 && !x.p0) { b.pages = x.pages; b.p0 = false; c = true; } } } catch {}
     if (!b.syn && b.obra) { const y = await sinopsis(b); if (y) { b.syn = y; c = true; } } return c; }
@@ -105,7 +109,8 @@ window.CATALOGO = (() => {
   // ZBar aguanta mucho mejor el desenfoque; si el móvil trae lector propio, se usa también
   const cargar = () => lectores ||= (async () => {
     if (!window.zbarWasm) await new Promise((k, m) => { const s = document.createElement('script'); s.src = 'lib/zbar.js'; s.onload = k; s.onerror = () => m(new Error('lector')); document.head.append(s); });
-    const l = [async c => (await zbarWasm.scanImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height))).filter(z => /EAN13|ISBN13/.test(z.typeName)).map(z => z.decode())];
+    const Z = zbarWasm, sc = await Z.ZBarScanner.create(); for (const t of ['ZBAR_EAN5', 'ZBAR_EAN2']) sc.setConfig(Z.ZBarSymbolType[t], Z.ZBarConfigType.ZBAR_CFG_ENABLE, 1);
+    const l = [async c => { const r = (await Z.scanImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height), sc)).map(z => [z.typeName, z.decode()]), mas = r.find(x => /EAN5|EAN2/.test(x[0]))?.[1]; return r.filter(x => /EAN13|ISBN13/.test(x[0])).map(x => mas && x[1].startsWith('977') ? x[1] + '+' + mas : x[1]); }];
     try { if ((await window.BarcodeDetector?.getSupportedFormats())?.includes('ean_13')) { const d = new window.BarcodeDetector({ formats: ['ean_13'] }); l.push(async c => (await d.detect(c)).map(z => z.rawValue)); } } catch {}
     return l; })().catch(e => { lectores = null; throw e; });
   const leer = async lienzo => { const r = await Promise.allSettled((await cargar()).map(f => f(lienzo))); return r.flatMap(x => x.value || []); };
@@ -125,9 +130,9 @@ window.CATALOGO = (() => {
     await cargar(); let vuelta = 0, visto = {};
     const paso = async () => { if (yo !== marcha) return; if (!video.isConnected) return parar();
       try { const w = video.videoWidth, h = video.videoHeight; if (w && video.readyState > 1) { const v = vuelta++ % 3, l = v === 0 ? pintar(video, w * .1, h * .2, w * .8, h * .6, 1600) : v === 1 ? pintar(video, 0, 0, w, h, 1280) : pintar(video, w * .2, h * .25, w * .6, h * .5, 1500, true);
-          for (const x of await leer(l)) { if (yo !== marcha) return; const n = isbn(x); const v = visto[x] = (visto[x] || 0) + 1; if (v < 2) continue; if (n) { parar(); navigator.vibrate?.(60); return al.leido(n); } if (v > 4) al.otro(x); } } } catch (e) { console.warn('lector', e?.message); }
+          for (const x of await leer(l)) { if (yo !== marcha) return; const n = isbn(x); const v = visto[x] = (visto[x] || 0) + 1; if (v < 2) continue; if (n) { parar(); navigator.vibrate?.(60); return al.leido(n); } if (issn(x)) { if (!x.includes('+') && v < 14) { al.casi?.(); continue; } parar(); navigator.vibrate?.(60); return al.leido(x); } if (v > 4) al.otro(x); } } } catch (e) { console.warn('lector', e?.message); }
       setTimeout(paso, 90); }; paso(); }
   async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
-    let otro = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; otro ||= x; } return { isbn: '', otro }; }
-  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, clave, genero };
+    let otro = '', gr = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; if (issn(x)) { if (x.includes('+')) return { isbn: x }; gr = x; } otro ||= x; } return { isbn: gr, otro }; }
+  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, issn, SERIES, generoDe, clave, genero };
 })();
