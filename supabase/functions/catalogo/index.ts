@@ -60,6 +60,20 @@ async function hcSaga({ serie: id, isbn, titulo, autor, saga }: any) {
   return v.map(([n, b]) => conEs({ title: b.title || "", author: autores(b.cached_contributors), year: b.release_year || 0, syn: "", generos: "", cover: foto(b.cached_image), saga: d.series_by_pk.name, n, serie: id, src: "hardcover" }, es.get(b.id)));
 }
 
+// ---------- Comic Vine: portadas de cómics de grapa (clave gratuita COMICVINE_KEY, opcional)
+const llano = (t: any) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+async function comicVine(serie: string, nums: number[]) {
+  const k = clave("COMICVINE_KEY"); if (!k) return null;
+  const cv = (r: string, q: any) => pedir(`https://comicvine.gamespot.com/api/${r}/?` + new URLSearchParams({ api_key: k, format: "json", ...q }), { headers: { "User-Agent": "ElRinconDelLector/1.0 (uso privado)" } }).then((d) => { if (d.status_code !== 1) throw new Error("Comic Vine: " + d.error); return lista(d.results); });
+  const max = Math.max(...nums), n = llano(serie), es = (v: any) => /espa[nñ]a|spain|ecc|planeta|norma/i.test(v.publisher?.name || "") ? 1 : 0;
+  const vols = (await cv("search", { resources: "volume", query: serie, limit: "40", field_list: "id,name,start_year,publisher,count_of_issues" })).filter((v) => llano(v.name) === n)
+    .sort((a, b) => (+(b.count_of_issues >= max) - +(a.count_of_issues >= max)) || es(b) - es(a) || (+b.start_year || 0) - (+a.start_year || 0)).slice(0, 2);
+  const m = new Map();
+  for (const v of vols) { if (nums.every((x) => m.has(x))) break;
+    for (const i of await cv("issues", { filter: "volume:" + v.id, limit: "100", field_list: "issue_number,image,site_detail_url" })) { const x = +i.issue_number, c = i.image?.medium_url || i.image?.small_url || ""; if (nums.includes(x) && !m.has(x) && /^https:/.test(c)) m.set(x, { n: x, cover: c, url: i.site_detail_url || "" }); } }
+  return [...m.values()];
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -70,6 +84,7 @@ Deno.serve(async (req: Request) => {
     const usar = async (n: string, f: () => Promise<any>) => { try { const r = await f(); fuentes[n] = r === null ? "sin clave" : "bien"; return r || []; } catch (e) { console.error(n, String(e)); fuentes[n] = "error"; return []; } };
     const h = (f: () => Promise<any>) => usar("hardcover", () => tengoHc ? f() : Promise.resolve(null));
     if (p.tipo === "saga") return json({ hardcover: await h(() => hcSaga({ serie: p.serie, isbn: corto(p.isbn, 13), titulo: corto(p.titulo), autor: corto(p.autor), saga: corto(p.saga) })), google: [], fuentes });
+    if (p.tipo === "comic") { const s = corto(p.serie, 120), nums = lista(p.numeros).map(Number).filter((x) => x > 0 && x < 10000).slice(0, 100); return json({ comic: s.length > 1 && nums.length ? await usar("comicvine", () => comicVine(s, nums)) : [], google: [], hardcover: [], fuentes, v: 3 }); }
     if (p.tipo === "ediciones") { const t = corto(p.titulo).replace(/"/g, ""), a = corto(p.autor, 80).replace(/"/g, ""); if (t.length < 2) return json({ google: [], hardcover: [], fuentes, v: 2 });
       const [g, c] = await Promise.all([usar("google", () => google(`intitle:"${t}"` + (a ? ` inauthor:"${a}"` : ""), "&langRestrict=es", 40)), h(() => hcEdiciones(`${t} ${a}`.trim()))]); return json({ google: g, hardcover: c, fuentes, v: 2 }); }
     const i = corto(p.isbn, 13), q = corto(p.q).trim();

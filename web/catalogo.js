@@ -109,6 +109,11 @@ window.CATALOGO = (() => {
   async function mismaEdicion(b, ref) { const a = (b.author || ref.author || '').split(',')[0].trim(), ap = plano(a).split(' ').at(-1), ed = await editorialDe(ref.isbn), x = await nube({ tipo: 'ediciones', titulo: b.title.split(/[:(]/)[0].trim(), autor: ap, q: `${b.title} ${a}`.slice(0, 190) }), pre = prefijo(ref.isbn);
     const l = [...x.h, ...x.g].filter(y => y.cover && (!ap || !y.author || plano(y.author).includes(ap)) && mismoTitulo(y.title, b.title, b.saga)).map(y => ({ y, p: (pre && prefijo(y.isbn) === pre ? 4 : 0) + (mismoSello(ed, y.ed) ? 3 : 0) + (y.isbn ? 1 : 0) })).filter(z => z.p >= 3).sort((m, n) => n.p - m.p);
     return { y: l[0]?.y || null, ed: ed || l[0]?.y.ed || '', v: x.v }; }
+  // portadas de cómics sueltos: Comic Vine si está activado y, si no, los números sueltos que tengan Hardcover o Google
+  async function comics(saga, autor, nums) { const s = plano(saga), m = new Map(), d = await NUBE.catalogo({ tipo: 'comic', serie: saga, numeros: nums, q: `${saga} ${(autor || '').split(',')[0]}`.slice(0, 190) });
+    for (const x of d.comic || []) if (/^https:/.test(x.cover)) m.set(x.n, x.cover);
+    const mira = d => { for (const b of [...(d.hardcover || []), ...(d.google || [])]) { const t = plano(b.title); if (!t.startsWith(s + ' ') || !/^https:/.test(b.cover || '')) continue; const x = t.slice(s.length + 1).match(/^(?:(?:19|20)\d\d )?(?:n |no |num |numero |issue )?(\d{1,3})$/); if (x && nums.includes(+x[1]) && !m.has(+x[1])) m.set(+x[1], b.cover); } }; mira(d);
+    return { m, cv: d.fuentes?.comicvine || '', uno: async n => { mira(await NUBE.catalogo({ q: `${saga} #${n}`.slice(0, 190) })); return m.get(n) || ''; } }; }
   // traducción automática por trozos, para sinopsis
   async function traducir(t) { const p = t.slice(0, 2400).match(/[^.!?]+[.!?]*\s*/g) || [], tr = []; for (const x of p) { if (tr.length && (tr.at(-1) + x).length < 440) tr[tr.length - 1] += x; else tr.push(x.slice(0, 480)); } const o = []; for (const x of tr) { const y = await maquina(x, 480); if (!y) return ''; o.push(y.trim()); } return o.join(' '); }
 
@@ -169,5 +174,5 @@ window.CATALOGO = (() => {
       setTimeout(paso, 90); }; paso(); }
   async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
     let otro = '', gr = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; if (issn(x)) { if (x.includes('+')) return { isbn: x }; gr = x; } otro ||= x; } return { isbn: gr, otro }; }
-  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, mismaEdicion, prefijo, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, issn, SERIES, generoDe, clave, genero };
+  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, comics, mismaEdicion, prefijo, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, issn, SERIES, generoDe, clave, genero };
 })();
