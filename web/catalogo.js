@@ -27,8 +27,9 @@ window.CATALOGO = (() => {
   const olIsbn = async n => { const d = (await pedir(`https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys=ISBN:${n}`))['ISBN:' + n]; return d ? [libro({ ...partir(d.title), isbn: n, author: (d.authors || []).map(a => a.name).join(', '), genre: genero((d.subjects || []).map(s => s.name).join(' ')), pages: d.number_of_pages || 250, year: +(String(d.publish_date || '').match(/\d{4}/) || [''])[0] || '', cover: d.cover?.large ? d.cover.large.replace(/^http:/, 'https:') : '', src: 'openlibrary' })] : []; };
   const clave = b => (b.title + '|' + b.author.split(',')[0]).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9|]/g, '');
   // cómics y revistas de grapa: 977 + ISSN de la serie, y al lado dos o cinco cifras con el número
-  const issn = s => { const m = String(s).replace(/[\s+-]/g, '').match(/^(977(\d{7})\d{3})(\d{5}|\d{2})?$/); return m && [...m[1]].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10 === 0 ? { ean: m[1], clave: m[2], n: +m[3] || 0 } : null; };
-  const SERIES = { 3081286: ['Absolute Batman', 'Scott Snyder, Nick Dragotta', 'Cómic'], 3081289: ['Absolute Wonder Woman', 'Kelly Thompson, Hayden Sherman', 'Cómic'] };
+  // y mangas y cómics antiguos: un código de producto cualquiera (84…) que solo vale si trae al lado las cifras del número
+  const issn = s => { const m = String(s).replace(/[\s+-]/g, '').match(/^(\d{13})(\d{5}|\d{2})?$/); if (!m || /^97[89]/.test(m[1]) || [...m[1]].reduce((a, d, i) => a + d * (i % 2 ? 3 : 1), 0) % 10) return null; const rev = m[1].startsWith('977'), clave = rev ? m[1].slice(3, 10) : m[1]; return rev || m[2] || SERIES[clave] ? { ean: m[1], clave, n: +m[2] || 0 } : null; };
+  const SERIES = { 3081286: ['Absolute Batman', 'Scott Snyder, Nick Dragotta', 'Cómic'], 8480002185189: ['One Piece', 'Eiichiro Oda', 'Manga'], 3081289: ['Absolute Wonder Woman', 'Kelly Thompson, Hayden Sherman', 'Cómic'] };
   // qué es según Wikidata (manga, cómic o libro) y de qué género; solo si coincide el autor
   const sinEdicion = t => String(t || '').split(/[:(]/)[0].replace(/\b(kanzenban|tankobon|bunko|omnibus|integral|deluxe|maximum|ultimate|perfect|big|box ?set|cofre|pack|tomo|libro|edici[oó]n|ed\.?|coleccionista|definitiva|especial|aniversario|\d+ en \d+|vol(umen)?\.?|n[º.°]|n[uú]m(ero)?\.?|#)(?=\s|\d|$)/gi, ' ').replace(/[\s,.-]*\d+\s*$/, '').replace(/\s+/g, ' ').trim();
   async function queEs(b) { if (/kanzenban|tankobon/i.test(b.title + ' ' + b.saga)) return { tipo: 'Manga', generos: [] };
@@ -110,10 +111,10 @@ window.CATALOGO = (() => {
     const l = [...x.h, ...x.g].filter(y => y.cover && (!ap || !y.author || plano(y.author).includes(ap)) && mismoTitulo(y.title, b.title, b.saga)).map(y => ({ y, p: (pre && prefijo(y.isbn) === pre ? 4 : 0) + (mismoSello(ed, y.ed) ? 3 : 0) + (y.isbn ? 1 : 0) })).filter(z => z.p >= 3).sort((m, n) => n.p - m.p);
     return { y: l[0]?.y || null, ed: ed || l[0]?.y.ed || '', v: x.v }; }
   // portadas de cómics sueltos: Comic Vine si está activado y, si no, los números sueltos que tengan Hardcover o Google
-  async function comics(saga, autor, nums) { const s = plano(saga), m = new Map(), d = await NUBE.catalogo({ tipo: 'comic', serie: saga, numeros: nums, q: `${saga} ${(autor || '').split(',')[0]}`.slice(0, 190) });
+  async function comics(saga, autor, nums, manga) { const s = plano(saga), m = new Map(), d = await NUBE.catalogo({ tipo: 'comic', serie: saga, numeros: nums, q: `${saga} ${(autor || '').split(',')[0]}`.slice(0, 190) });
     for (const x of d.comic || []) if (/^https:/.test(x.cover)) m.set(x.n, x.cover);
-    const mira = d => { for (const b of [...(d.hardcover || []), ...(d.google || [])]) { const t = plano(b.title); if (!t.startsWith(s + ' ') || !/^https:/.test(b.cover || '')) continue; const x = t.slice(s.length + 1).match(/^(?:(?:19|20)\d\d )?(?:n |no |num |numero |issue )?(\d{1,3})$/); if (x && nums.includes(+x[1]) && !m.has(+x[1])) m.set(+x[1], b.cover); } }; mira(d);
-    return { m, cv: d.fuentes?.comicvine || '', uno: async n => { mira(await NUBE.catalogo({ q: `${saga} #${n}`.slice(0, 190) })); return m.get(n) || ''; } }; }
+    const mira = d => { for (const b of [...(d.hardcover || []), ...(d.google || [])].sort((a, c) => (c.idioma === 'es') - (a.idioma === 'es'))) { const t = plano(b.title); if (!t.startsWith(s + ' ') || !/^https:/.test(b.cover || '')) continue; const x = t.slice(s.length + 1).match(manga ? /^(?:n |no |num |numero |vol |volume |volumen |tomo )?(\d{1,3})(?: \D.*)?$/ : /^(?:(?:19|20)\d\d )?(?:n |no |num |numero |issue )?(\d{1,3})$/); if (x && nums.includes(+x[1]) && !m.has(+x[1])) m.set(+x[1], b.cover); } }; mira(d);
+    return { m, cv: d.fuentes?.comicvine || '', uno: async n => { mira(await NUBE.catalogo({ q: manga ? `${saga} ${n} ${(autor || '').split(',')[0]}` : `${saga} #${n}`.slice(0, 190) })); return m.get(n) || ''; } }; }
   // traducción automática por trozos, para sinopsis
   async function traducir(t) { const p = t.slice(0, 2400).match(/[^.!?]+[.!?]*\s*/g) || [], tr = []; for (const x of p) { if (tr.length && (tr.at(-1) + x).length < 440) tr[tr.length - 1] += x; else tr.push(x.slice(0, 480)); } const o = []; for (const x of tr) { const y = await maquina(x, 480); if (!y) return ''; o.push(y.trim()); } return o.join(' '); }
 
@@ -150,7 +151,7 @@ window.CATALOGO = (() => {
   const cargar = () => lectores ||= (async () => {
     if (!window.zbarWasm) await new Promise((k, m) => { const s = document.createElement('script'); s.src = 'lib/zbar.js'; s.onload = k; s.onerror = () => m(new Error('lector')); document.head.append(s); });
     const Z = zbarWasm, sc = await Z.ZBarScanner.create(); for (const t of ['ZBAR_EAN5', 'ZBAR_EAN2']) sc.setConfig(Z.ZBarSymbolType[t], Z.ZBarConfigType.ZBAR_CFG_ENABLE, 1);
-    const l = [async c => { const r = (await Z.scanImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height), sc)).map(z => [z.typeName, z.decode()]), mas = r.find(x => /EAN5|EAN2/.test(x[0]))?.[1]; return r.filter(x => /EAN13|ISBN13/.test(x[0])).map(x => mas && x[1].startsWith('977') ? x[1] + '+' + mas : x[1]); }];
+    const l = [async c => { const r = (await Z.scanImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height), sc)).map(z => [z.typeName, z.decode()]), mas = r.find(x => /EAN5|EAN2/.test(x[0]))?.[1]; return r.filter(x => /EAN13|ISBN13/.test(x[0])).map(x => mas && !/^97[89]/.test(x[1]) ? x[1] + '+' + mas : x[1]); }];
     try { if ((await window.BarcodeDetector?.getSupportedFormats())?.includes('ean_13')) { const d = new window.BarcodeDetector({ formats: ['ean_13'] }); l.push(async c => (await d.detect(c)).map(z => z.rawValue)); } } catch {}
     return l; })().catch(e => { lectores = null; throw e; });
   const leer = async lienzo => { const r = await Promise.allSettled((await cargar()).map(f => f(lienzo))); return r.flatMap(x => x.value || []); };
