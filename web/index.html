@@ -142,7 +142,7 @@ dialog::backdrop{background:#1b0711b8}.in{padding:18px clamp(16px,4vw,30px) 28px
 .face svg,.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .face .t{position:absolute;inset:20px 16px auto 24px;font:800 25px/1.05 Alegreya,serif}.face .au{position:absolute;inset:auto 16px 16px 24px;font-weight:700}
 .back{transform:rotateY(180deg);padding:22px 20px 18px 18px;font-size:15px;line-height:1.35;display:flex;flex-direction:column;justify-content:space-between}
-.gh .face{filter:grayscale(1);opacity:.65}
+.gh .face:not(:has(img)){filter:grayscale(1);opacity:.65}
 .info{display:grid;gap:15px;align-content:start}.meta{color:var(--soft)}
 .stars button{padding:0;width:44px;font-size:27px;line-height:1;background:none;color:var(--hot)}
 .saga{display:grid;gap:2px}.saga button{background:none;text-align:left;padding:6px 8px;font-weight:500;display:flex;justify-content:space-between;gap:10px;align-items:center}.saga button[aria-pressed=true]{background:var(--card);color:var(--ink);font-weight:800}.saga small{font-size:14px;color:var(--soft);flex:none}
