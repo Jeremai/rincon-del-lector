@@ -20,7 +20,7 @@ window.CATALOGO = (() => {
   let fuentes = {};
   // «Fairy Tail 11», «Fairy Tail nº 01/63», «Fairy Tail, Vol. 3»: la serie y el número salen del propio título
   const tomos = new Map(), tomo = t => { t = String(t || '').trim(); if (tomos.has(t)) return tomos.get(t);
-    const m = t.match(/^(.*?[a-zà-ÿ\u3040-\u9fff!?].*?)(?:[\s,.:;–-]+|(?=\())\(?((?:n[º°]|n\.[º°]?|no\.|n[uú]m(?:ero)?\.?|vol(?:umen|ume)?\.?|tomo|#)\s*)?0*(\d{1,3})\)?(?:\s*(?:\/|de)\s*\d{1,3})?(?:\s*\([^)]*\))?(?:\s*[:–-]\s+(.+))?$/i);
+    const m = t.match(/^(.*?[a-zà-ÿ\u3040-\u9fff!?].*?)(?:[\s,.:;–-]+|(?=\())\(?((?:n[º°]|n\.[º°]?|no\.|n[uú]m(?:ero)?\.?|vol(?:umen|ume)?\.?|tomo|t\.?(?=\d)|#)\s*)?0*(\d{1,3})\)?(?:\s*(?:\/|de)\s*\d{1,3})?(?:\s*\([^)]*\))?(?:\s*[:–-]\s+(.+))?$/i);
     const o = m && +m[3] > 0 ? { saga: m[1].replace(/[\s,.:;–-]+$/, ''), n: +m[3], claro: !!m[2] || /\/\s*\d+/.test(t) } : null; tomos.set(t, o); return o; };
   const deNube = b => { const p = b.saga ? { title: String(b.title).replace(/\s*\([^)]*\d+\)\s*$/, '').trim() } : partir(b.title); return libro({ ...p, ed: b.editorial || '', gen: b.generos || '', isbn: isbn(b.isbn || ''), author: b.author || '', saga: b.saga || p.saga || '', n: b.saga ? +b.n || 0 : p.n || 0, genre: genero(b.generos), pages: b.pages || 250, year: b.year || '', syn: texto(b.syn), cover: /^https:/.test(b.cover || '') ? b.cover : '', src: b.src + (b.serie ? '|serie:' + b.serie : ''), p0: !b.pages, es: b.idioma === 'es' }); };
   const nube = async p => { const d = await NUBE.catalogo(p); fuentes = d.fuentes || {}; return { g: (d.google || []).map(deNube), h: (d.hardcover || []).map(deNube), v: d.v || 1 }; };

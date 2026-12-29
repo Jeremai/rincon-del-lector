@@ -424,6 +424,9 @@ const deSaga=(id,saga,n)=>{const x=S.custom.find(b=>b.id===id),b=get(id);if(!b||
 // «Fairy Tail 11» es el tomo 11 de Fairy Tail aunque ningún catálogo lo diga. Un número suelto no basta («Fahrenheit 451»):
 // tiene que ser manga o cómic, decir «nº» o «vol.», o haber otro tomo o una saga con ese nombre
 function unirTomos(){const g=new Map(),sa=new Map();let c=0;for(const b of all())if(b.saga){const k=nomSaga(b.saga);if(!sa.has(k)||U(b.id).own)sa.set(k,b.saga)}
+ // una saga hecha a mano que mezcla series con el mismo comienzo (Pokémon Rubí, Pokémon Amarillo…) acoge también a las que vengan
+ const ap=b=>llana(b.author.split(',')[0]).split(' ').at(-1),mz=new Map();for(const b of all())if(b.saga&&CATALOGO.mano(b)&&!/issn:/.test(b.src)){const t=CATALOGO.tomo(b.title);if(t&&nomSaga(t.saga)!==nomSaga(b.saga)&&(nomSaga(t.saga)+' ').startsWith(nomSaga(b.saga)+' '))mz.set(b.saga,(mz.get(b.saga)||new Set()).add(nomSaga(t.saga)+'|'+ap(b)))}
+ for(const[nom,l]of mz)if(l.size>1)for(const b of all()){if(b.saga||CATALOGO.mano(b))continue;const t=CATALOGO.tomo(b.title);if(!t||!(nomSaga(t.saga)+' ').startsWith(nomSaga(nom)+' ')||![...l].some(x=>x.endsWith('|'+ap(b))))continue;const ns=all().filter(x=>x.saga===nom).map(x=>x.n);c+=deSaga(b.id,nom,ns.includes(t.n)?Math.max(...ns)+1:t.n)}
  for(const b of all()){if(CATALOGO.mano(b)||(b.saga&&b.n))continue;const t=CATALOGO.tomo(b.title);if(!t||(b.saga&&nomSaga(b.saga)!==nomSaga(t.saga)))continue;const k=nomSaga(t.saga);if(k)g.set(k,[...(g.get(k)||[]),[b,t]])}
  for(const[k,l]of g){const ya=sa.get(k),au=x=>llana(x[0].author.split(',')[0]).split(' ').at(-1),va=ya||new Set(l.map(x=>au(x)+x[1].n)).size>1&&new Set(l.map(au)).size===1;const bien=l.filter(([b,t])=>va||t.claro||/^(Manga|Cómic)$/.test(b.genre));if(!bien.length)continue;
   const noms=bien.map(x=>x[1].saga),nom=ya||noms.find(x=>x!==x.toUpperCase())||noms[0].toLowerCase().replace(/(^|\s)\S/g,m=>m.toUpperCase());for(const[b,t]of bien)c+=deSaga(b.id,nom,t.n)}
