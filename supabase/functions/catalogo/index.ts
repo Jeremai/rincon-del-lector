@@ -10,10 +10,10 @@ const foto = (x: any) => { const u = obj(x).url || ""; return /^https:\/\//.test
 
 // ---------- Google Books
 const isbn13 = (l: any) => lista(l).find((i) => i.type === "ISBN_13")?.identifier || lista(l).find((i) => i.type === "ISBN_10")?.identifier || "";
-async function google(q: string, extra = "") {
+async function google(q: string, extra = "", max = 20) {
   const k = clave("GOOGLE_BOOKS_KEY"); if (!k) return null;
-  const d = await pedir(`https://www.googleapis.com/books/v1/volumes?country=ES&printType=books&maxResults=20${extra}&q=${encodeURIComponent(q)}&key=${k}`);
-  return lista(d.items).map((v) => { const i = v.volumeInfo || {}; return { isbn: isbn13(i.industryIdentifiers), title: i.title || "", author: lista(i.authors).slice(0, 3).join(", "), generos: lista(i.categories).join(" "), pages: i.pageCount || 0, year: +String(i.publishedDate || "").slice(0, 4) || 0, syn: i.description || "", cover: (i.imageLinks?.thumbnail || "").replace(/^http:/, "https:").replace("&edge=curl", ""), idioma: i.language || "", src: "google" }; });
+  const d = await pedir(`https://www.googleapis.com/books/v1/volumes?country=ES&printType=books&maxResults=${max}${extra}&q=${encodeURIComponent(q)}&key=${k}`);
+  return lista(d.items).map((v) => { const i = v.volumeInfo || {}; return { isbn: isbn13(i.industryIdentifiers), title: i.title || "", author: lista(i.authors).slice(0, 3).join(", "), generos: lista(i.categories).join(" "), pages: i.pageCount || 0, year: +String(i.publishedDate || "").slice(0, 4) || 0, syn: i.description || "", cover: (i.imageLinks?.thumbnail || "").replace(/^http:/, "https:").replace("&edge=curl", ""), idioma: i.language || "", editorial: i.publisher || "", src: "google" }; });
 }
 
 // ---------- Hardcover
@@ -38,9 +38,14 @@ async function hcBuscar(q: string) {
   return docs.map((b) => conEs({ title: b.title || "", author: lista(b.author_names).slice(0, 2).join(", "), generos: lista(b.genres).join(" "), pages: b.pages, year: b.release_year || 0, syn: b.description || "", cover: foto(b.image), ...serie({ ...obj(b.featured_series), position: obj(b.featured_series).position ?? b.featured_series_position }), src: "hardcover" }, es.get(+b.id)));
 }
 async function hcIsbn(i: string) {
-  const d = await hc(`query($i:String!){editions(where:{isbn_13:{_eq:$i}},limit:1){title pages cached_image cached_contributors book{id title description release_year cached_contributors cached_tags cached_image cached_featured_series}}}`, { i });
+  const d = await hc(`query($i:String!){editions(where:{isbn_13:{_eq:$i}},limit:1){title pages publisher{name} cached_image cached_contributors book{id title description release_year cached_contributors cached_tags cached_image cached_featured_series}}}`, { i });
   const e = lista(d.editions)[0]; if (!e) return []; const b = e.book || {};
-  return [{ isbn: i, title: e.title || b.title || "", author: autores(b.cached_contributors) || autores(e.cached_contributors), generos: generos(b.cached_tags), pages: e.pages || 0, year: b.release_year || 0, syn: b.description || "", cover: foto(e.cached_image) || foto(b.cached_image), ...serie(b.cached_featured_series), src: "hardcover" }];
+  return [{ isbn: i, editorial: e.publisher?.name || "", title: e.title || b.title || "", author: autores(b.cached_contributors) || autores(e.cached_contributors), generos: generos(b.cached_tags), pages: e.pages || 0, year: b.release_year || 0, syn: b.description || "", cover: foto(e.cached_image) || foto(b.cached_image), ...serie(b.cached_featured_series), src: "hardcover" }];
+}
+async function hcEdiciones(q: string) { // todas las ediciones en español de un libro, con su editorial
+  const s = await hc(`query($q:String!){search(query:$q,query_type:"Book",per_page:3,page:1){ids}}`, { q }), ids = lista(s.search?.ids).map(Number).filter(Boolean); if (!ids.length) return [];
+  const d = await hc(`query($ids:[Int!]!){editions(where:{book_id:{_in:$ids},language:{code2:{_eq:"es"}}},order_by:{users_count:desc},limit:80){title isbn_13 pages release_year publisher{name} cached_image cached_contributors book{cached_contributors}}}`, { ids });
+  return lista(d.editions).map((e) => ({ isbn: e.isbn_13 || "", title: e.title || "", author: autores(e.book?.cached_contributors) || autores(e.cached_contributors), editorial: e.publisher?.name || "", pages: e.pages || 0, year: e.release_year || 0, cover: foto(e.cached_image), idioma: "es", src: "hardcover" }));
 }
 async function hcSaga({ serie: id, isbn, titulo, autor, saga }: any) {
   id = +id || 0;
@@ -65,6 +70,8 @@ Deno.serve(async (req: Request) => {
     const usar = async (n: string, f: () => Promise<any>) => { try { const r = await f(); fuentes[n] = r === null ? "sin clave" : "bien"; return r || []; } catch (e) { console.error(n, String(e)); fuentes[n] = "error"; return []; } };
     const h = (f: () => Promise<any>) => usar("hardcover", () => tengoHc ? f() : Promise.resolve(null));
     if (p.tipo === "saga") return json({ hardcover: await h(() => hcSaga({ serie: p.serie, isbn: corto(p.isbn, 13), titulo: corto(p.titulo), autor: corto(p.autor), saga: corto(p.saga) })), google: [], fuentes });
+    if (p.tipo === "ediciones") { const t = corto(p.titulo).replace(/"/g, ""), a = corto(p.autor, 80).replace(/"/g, ""); if (t.length < 2) return json({ google: [], hardcover: [], fuentes, v: 2 });
+      const [g, c] = await Promise.all([usar("google", () => google(`intitle:"${t}"` + (a ? ` inauthor:"${a}"` : ""), "&langRestrict=es", 40)), h(() => hcEdiciones(`${t} ${a}`.trim()))]); return json({ google: g, hardcover: c, fuentes, v: 2 }); }
     const i = corto(p.isbn, 13), q = corto(p.q).trim();
     if (/^97[89]\d{10}$/.test(i)) { const [g, c] = await Promise.all([usar("google", () => google("isbn:" + i)), h(() => hcIsbn(i))]); return json({ google: g.slice(0, 1), hardcover: c, fuentes }); }
     if (q.length < 2) return json({ google: [], hardcover: [], fuentes });

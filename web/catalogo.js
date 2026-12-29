@@ -15,8 +15,8 @@ window.CATALOGO = (() => {
   // «Título (Saga, 3)» o «Título (Saga 3)»
   const partir = t => { const m = String(t || '').match(/^(.*?)\s*\((.+?)[\s,#:nº.-]*(\d{1,2})\)\s*$/i); return m ? { title: m[1].trim(), saga: m[2].replace(/^(serie|saga|colección)\s+/i, '').trim(), n: +m[3] } : { title: String(t || '').trim() }; };
   let fuentes = {};
-  const deNube = b => { const p = b.saga ? { title: String(b.title).replace(/\s*\([^)]*\d+\)\s*$/, '').trim() } : partir(b.title); return libro({ ...p, isbn: isbn(b.isbn || ''), author: b.author || '', saga: b.saga || p.saga || '', n: b.saga ? +b.n || 0 : p.n || 0, genre: genero(b.generos), pages: b.pages || 250, year: b.year || '', syn: texto(b.syn), cover: /^https:/.test(b.cover || '') ? b.cover : '', src: b.src + (b.serie ? '|serie:' + b.serie : ''), p0: !b.pages, es: b.idioma === 'es' }); };
-  const nube = async p => { const d = await NUBE.catalogo(p); fuentes = d.fuentes || {}; return { g: (d.google || []).map(deNube), h: (d.hardcover || []).map(deNube) }; };
+  const deNube = b => { const p = b.saga ? { title: String(b.title).replace(/\s*\([^)]*\d+\)\s*$/, '').trim() } : partir(b.title); return libro({ ...p, ed: b.editorial || '', isbn: isbn(b.isbn || ''), author: b.author || '', saga: b.saga || p.saga || '', n: b.saga ? +b.n || 0 : p.n || 0, genre: genero(b.generos), pages: b.pages || 250, year: b.year || '', syn: texto(b.syn), cover: /^https:/.test(b.cover || '') ? b.cover : '', src: b.src + (b.serie ? '|serie:' + b.serie : ''), p0: !b.pages, es: b.idioma === 'es' }); };
+  const nube = async p => { const d = await NUBE.catalogo(p); fuentes = d.fuentes || {}; return { g: (d.google || []).map(deNube), h: (d.hardcover || []).map(deNube), v: d.v || 1 }; };
   const serie = b => (String(b.src || '').match(/serie:(Q?\d+)/) || [])[1] || 0, mano = b => /\|mano/.test(b.src || '');
   const tapa = i => `https://covers.openlibrary.org/b/id/${i}-L.jpg`;
   const deOL = d => { const e = d.editions?.docs?.[0] || {}; return libro({ ...partir(e.title || d.title), isbn: (e.isbn || []).map(isbn).find(Boolean) || '', author: (d.author_name || []).slice(0, 2).join(', '), genre: genero((d.subject || []).slice(0, 25).join(' ')), pages: d.number_of_pages_median || 250, year: d.first_publish_year || '', cover: e.cover_i || d.cover_i ? tapa(e.cover_i || d.cover_i) : '', src: 'openlibrary', obra: d.key, es: !!e.language?.includes('spa') }); };
@@ -74,6 +74,17 @@ window.CATALOGO = (() => {
     try { const t = plano(b.title), x = (await nube({ q: `${b.title} ${b.author.split(',')[0]}`.slice(0, 190) })).g.filter(y => espanol(y) && (!y.author || plano(y.author).includes(plano(b.author.split(',')[0]).split(' ').at(-1))) && (plano(y.title) === t || plano(y.title).endsWith(' ' + t) || t.endsWith(' ' + plano(y.title)))).sort((a, d) => !!d.cover + !!d.syn - !!a.cover - !!a.syn)[0];
       if (x) { for (const k of ['cover', 'isbn', 'year']) if (!b[k] && x[k]) { b[k] = x[k]; c = true; } if (x.syn && (!b.syn || !sinopsisEs(b.syn))) { b.syn = x.syn; c = true; } if (b.p0 && !x.p0) { b.pages = x.pages; b.p0 = false; c = true; } } } catch {}
     if (!b.syn && b.obra) { const y = await sinopsis(b); if (y) { b.syn = y; c = true; } } return c; }
+  // ---------- portada de la misma editorial
+  // las primeras cifras del ISBN identifican a la editorial (tramos oficiales de España); si no es español, se comparan las ocho primeras
+  const prefijo = i => { if (!/^97[89]\d{10}$/.test(i || '')) return ''; if (!i.startsWith('97884')) return i.slice(0, 8); const n = +i.slice(5, 12), t = [[1050000, 2], [1200000, 4], [1300000, 6], [1400000, 4], [1500000, 3], [2000000, 5], [7000000, 3], [8500000, 4], [9000000, 5], [9200000, 4], [9240000, 6], [9300000, 5], [9500000, 6], [9700000, 5], [1e7, 4]].find(x => n < x[0])[1]; return i.slice(0, 5 + t); };
+  const sello = t => plano(t).split(' ').filter(x => !/^(editorial|ediciones|editores|edicion|libros|grupo|s|sl|sa|l|a|de|la|el|espana|comics?)$/.test(x)).join(' ');
+  const mismoSello = (a, b) => { const x = sello(a || ''), y = sello(b || ''); return x.length > 2 && y.length > 2 && (x === y || x.startsWith(y + ' ') || y.startsWith(x + ' ')); };
+  const sellos = new Map();
+  const editorialDe = async n => { if (!sellos.has(n)) { const x = await nube({ isbn: n }); sellos.set(n, x.g[0]?.ed || x.h[0]?.ed || ''); } return sellos.get(n); };
+  // busca entre las ediciones en español la que comparte editorial con el libro que ya se tiene
+  async function mismaEdicion(b, ref) { const a = (b.author || ref.author || '').split(',')[0].trim(), ap = plano(a).split(' ').at(-1), ed = await editorialDe(ref.isbn), x = await nube({ tipo: 'ediciones', titulo: b.title.split(/[:(]/)[0].trim(), autor: ap, q: `${b.title} ${a}`.slice(0, 190) }), pre = prefijo(ref.isbn);
+    const l = [...x.h, ...x.g].filter(y => y.cover && (!ap || !y.author || plano(y.author).includes(ap)) && mismoTitulo(y.title, b.title, b.saga)).map(y => ({ y, p: (pre && prefijo(y.isbn) === pre ? 4 : 0) + (mismoSello(ed, y.ed) ? 3 : 0) + (y.isbn ? 1 : 0) })).filter(z => z.p >= 3).sort((m, n) => n.p - m.p);
+    return { y: l[0]?.y || null, ed: ed || l[0]?.y.ed || '', v: x.v }; }
   // traducción automática por trozos, para sinopsis
   async function traducir(t) { const p = t.slice(0, 2400).match(/[^.!?]+[.!?]*\s*/g) || [], tr = []; for (const x of p) { if (tr.length && (tr.at(-1) + x).length < 440) tr[tr.length - 1] += x; else tr.push(x.slice(0, 480)); } const o = []; for (const x of tr) { const y = await maquina(x, 480); if (!y) return ''; o.push(y.trim()); } return o.join(' '); }
 
@@ -134,5 +145,5 @@ window.CATALOGO = (() => {
       setTimeout(paso, 90); }; paso(); }
   async function deFoto(archivo) { const i = await createImageBitmap(archivo), w = i.width, h = i.height, prueba = [[0, 0, w, h, 1600], [0, 0, w, h, 2600], [0, 0, w, h, 900], [w * .15, h * .15, w * .7, h * .7, 1800], [0, h * .5, w, h * .5, 1800], [0, 0, w, h * .5, 1800]];
     let otro = '', gr = ''; for (const p of prueba) for (const x of await leer(pintar(i, ...p))) { const n = isbn(x); if (n) return { isbn: n }; if (issn(x)) { if (x.includes('+')) return { isbn: x }; gr = x; } otro ||= x; } return { isbn: gr, otro }; }
-  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, issn, SERIES, generoDe, clave, genero };
+  return { buscar, saga, deQueSaga, mano, espanol, limpio, sinopsisEs, completar, mismaEdicion, prefijo, traducir, titulo, aEspanol, enEspanol, serie, get fuentes() { return fuentes; }, sinopsis, escanear, deFoto, parar, isbn, issn, SERIES, generoDe, clave, genero };
 })();
