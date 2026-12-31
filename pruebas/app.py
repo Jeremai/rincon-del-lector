@@ -144,6 +144,16 @@ with sync_playwright() as p:
     h.locator('.saga [data-b]').first.click(); h.click('[data-a=own]'); h.wait_for_timeout(300); ok('al conseguir uno sale el siguiente','11. Bleach 11' in h.inner_text('.saga') and '12. Bleach' not in h.inner_text('.saga'))
     h.click('[data-a=quitatodos]'); h.wait_for_timeout(200); ok('se quitan todos los de una saga',h.locator('.saga [data-b]').count()==2 and 'tienes 2 de 28' in h.inner_text('.saga')); h.click('[data-a=close]'); mete('Bleach 30','Tite Kubo','Manga'); sin(h); h.reload(); h.wait_for_selector('#puerta',state='hidden'); h.wait_for_timeout(1500)
     h.click('[data-a=add]'); h.fill('#q','Bleach 30'); h.wait_for_timeout(300); h.locator('#res [data-b]').first.click(); ok('y no vuelven al añadir otro tomo ni al reabrir',h.locator('.saga [data-b]').count()==3); h.click('[data-a=vuelven]'); h.wait_for_timeout(200); ok('se recuperan',h.locator('.saga [data-b]').count()==13); h.click('[data-a=close]')
+    # ---------- el iPhone cierra el almacén local
+    for nom,veces in (('una vez',1),('siempre',10**6)):
+        c7,v=movil(b); v.add_init_script("(()=>{let q=%d;const o=IDBDatabase.prototype.transaction;IDBDatabase.prototype.transaction=function(...a){if(q-->0){this.close();throw new DOMException(\"Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing.\",'InvalidStateError')}return o.apply(this,a)}})()"%veces)
+        alta(v,'Ivan'+str(veces),cod); 
+        try: v.wait_for_selector('#puerta',state='hidden',timeout=15000); bien=True
+        except Exception: bien=False
+        ok('entra aunque el iPhone cierre el almacén '+nom,bien); v.wait_for_timeout(1200); sin(v); v.reload()
+        try: v.wait_for_selector('#puerta',state='hidden',timeout=15000); bien=True
+        except Exception: bien=False
+        ok('y al volver a abrir sigue dentro ('+nom+')',bien); c7.close()
     # ---------- categorías bien puestas
     GEN='''async()=>{const o=NUBE.catalogo,f=window.fetch;const L=(title,author,generos,src)=>({title,author,generos,src});
       NUBE.catalogo=async p=>{const q=(p.q||'')+(p.isbn||'');if(/final/i.test(q))return{google:[L('El imperio final','Brandon Sanderson','Juvenile Fiction','google')],hardcover:[L('El imperio final','Brandon Sanderson','Fantasy Fiction Young Adult Science fiction','hardcover')]};

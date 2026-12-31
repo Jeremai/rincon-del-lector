@@ -6,8 +6,15 @@ window.NUBE = (() => {
   let uid = '', correo = '', nombre = '', sombra = null, sucio = false, enCurso = null, t1, t2, estado = 'ok';
 
   // --- copia en el móvil (IndexedDB)
-  const abrir = new Promise((ok, mal) => { const r = indexedDB.open('rincon', 1); r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
-  const idb = async (modo, f) => { const db = await abrir; return new Promise((ok, mal) => { const tx = db.transaction('d', modo), r = f(tx.objectStore('d')); tx.oncomplete = () => ok(r.result); tx.onerror = () => mal(tx.error); }); };
+  // el iPhone cierra esta conexión cuando quiere (al pasar a segundo plano, sobre todo): se vuelve a abrir y se repite.
+  // Si aun así no hay manera, se sigue en memoria: los datos están en la nube. Tras una lectura fallida ya no se escribe
+  // en el disco, para no pisar cambios que pudieran quedar allí sin enviar.
+  let base = null, soloMem = false; const mem = new Map(), memoria = { get: k => ({ result: mem.get(k) }), put: (v, k) => { mem.set(k, v); return {}; }, delete: k => { mem.delete(k); return {}; }, clear: () => { mem.clear(); return {}; } };
+  const abrir = () => base ||= new Promise((ok, mal) => { const t = setTimeout(() => { base = null; mal(new Error('sin respuesta')); }, 4000); let r; try { r = indexedDB.open('rincon', 1); } catch (e) { clearTimeout(t); base = null; return mal(e); }
+    r.onupgradeneeded = () => r.result.createObjectStore('d'); r.onsuccess = () => { clearTimeout(t); r.result.onclose = r.result.onversionchange = () => { base = null; }; ok(r.result); }; r.onerror = () => { clearTimeout(t); base = null; mal(r.error); }; });
+  const enDisco = async (modo, f) => { const db = await abrir(); return new Promise((ok, mal) => { const tx = db.transaction('d', modo), r = f(tx.objectStore('d')); tx.oncomplete = () => ok(r.result); tx.onerror = tx.onabort = () => mal(tx.error || new Error('interrumpido')); }); };
+  const idb = async (modo, f) => { if (!soloMem) for (let i = 0; i < 3; i++) { try { return await enDisco(modo, f); } catch (e) { const db = base; base = null; try { (await db)?.close(); } catch {} console.warn('copia local', e?.message); await new Promise(k => setTimeout(k, 150 * (i + 1))); } }
+    if (modo === 'readonly') soloMem = true; return f(memoria).result; };
   const guardarLocal = () => { clearTimeout(t1); const S = leer(); return S && uid ? idb('readwrite', o => o.put({ uid, correo, nombre, sombra, sucio, S }, 'todo')) : null; };
 
   // --- de la app a la base de datos
@@ -103,7 +110,7 @@ window.NUBE = (() => {
       for (const r of d.mios) S.u[r.libro] = { own: r.tengo ? 1 : 0, wish: r.deseado ? 1 : 0, shelf: r.estanteria || S.cases[0]?.id, got: r.conseguido || '', read: r.lecturas[0] || '', prev: r.lecturas.slice(1), now: r.leyendo, rate: r.valoracion, ed: r.edicion, pp: r.cambios?.paginas, ch: r.cambios?.ficha };
       if (!S.cases.length) S.cases = [{ id: 'x', name: 'Estantería', by: 'saga' }]; return { nombre: d.nombre, S }; },
     async catalogo(body) { const { data, error } = await sb.functions.invoke('catalogo', { body }); if (error) throw error; return data; },
-    async salir(forzar) { if (sucio) await sincronizar(); if (sucio && !forzar) return false; clearTimeout(t1); clearTimeout(t2); uid = ''; await idb('readwrite', o => o.clear()); await sb.auth.signOut({ scope: 'local' }); location.reload(); return true; },
+    async salir(forzar) { if (sucio) await sincronizar(); if (sucio && !forzar) return false; clearTimeout(t1); clearTimeout(t2); uid = ''; soloMem = false; mem.clear(); await idb('readwrite', o => o.clear()); await sb.auth.signOut({ scope: 'local' }); location.reload(); return true; },
     async cambiarClave(password) { const { error } = await sb.auth.updateUser({ password }); if (error) throw new Error(claro(error)); },
     async borrarCuenta() { const { data } = await sb.storage.from('fotos').list(uid, { limit: 1000 }); if (data?.length) await sb.storage.from('fotos').remove(data.map(f => `${uid}/${f.name}`)); await va(sb.rpc('borrar_mi_cuenta')); sucio = false; return this.salir(true); }
   };
